@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>剪輯室 | 本機影片編輯器</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/audio-features.css">
+  <link rel="stylesheet" href="/portrait-preview.css">
+  <link rel="stylesheet" href="/local-asr-ui.css">
+  <link rel="stylesheet" href="/quality-tools.css">
+  <link rel="stylesheet" href="/public-assets.css">
+  <link rel="stylesheet" href="/ride-templates.css">
+  <link rel="stylesheet" href="/workspace-control.css">
+  <link rel="stylesheet" href="/transition-bank.css">
+<link rel="stylesheet" href="/footage-events.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">◈</span><span>剪輯室</span></div>
+    <div class="project-heading"><input id="project-name" aria-label="專案名稱" value="未命名專案"><span id="save-state" class="save-state">本機專案</span></div>
+    <div class="top-actions"><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
+  </header>
+  <nav class="workspace-nav" aria-label="工作區"><button id="workspace-media" type="button" aria-pressed="false">▣ 素材篩選</button><button id="workspace-edit" type="button" class="active" aria-pressed="true">✂ 剪輯</button><button id="workspace-color" type="button" aria-pressed="false">◐ 調色與特效</button><button type="button" id="ride-template-open" aria-haspopup="dialog">轉場模板</button><label class="control-picker">工具連線 <select id="control-mode" disabled><option value="cli">CLI</option><option value="mcp">MCP</option></select></label><small id="control-notice" role="status"></small><span id="workspace-notice" role="status"></span>
+    <details class="workflow-guide">
+      <summary>剪輯流程</summary>
+      <dl>
+        <dt>整理素材</dt><dd>匯入素材，挑出一定要保留的鏡頭。</dd>
+        <dt>初剪</dt><dd>先排鏡頭順序，確認故事和大致節奏。</dd>
+        <dt>細剪</dt><dd>依回饋調整剪點、畫面與旁白的對位，以及音量。</dd>
+        <dt>版本對照</dt><dd>保留前一版，回看片段，確認修改是否符合需求。</dd>
+        <dt>匯出</dt><dd>確認比例、字幕和聲音，再輸出成片。</dd>
+      </dl>
+    </details>
+  </nav>
+  <div id="feature-compat-warning" class="feature-compat-warning" role="status">正在檢查本機服務版本…</div>
+  <main id="edit-workspace" class="workspace">
+    <section id="edit-upper" class="upper">
+      <aside id="shared-library" class="panel library">
+        <div class="panel-heading"><div><div class="eyebrow">YOUR MEDIA</div><h2>素材庫</h2></div><button id="import-open" class="icon-button" aria-label="匯入本機素材" title="匯入本機素材">＋</button></div>
+        <div class="tabs"><button class="tab active" data-type="all">全部</button><button class="tab" data-type="video">影片</button><button class="tab" data-type="audio">音訊</button><button class="tab" data-type="image">圖片</button><button type="button" class="tab" data-type="transition">轉場</button></div>
+        <div class="library-tools"><input id="library-search" type="search" placeholder="搜尋素材名稱或分類" aria-label="搜尋素材名稱或分類"><select id="library-tags" aria-label="素材分類篩選"><option value="__all">全部分類</option><option value="__none">未分類</option></select><div class="library-tool-row"><select id="library-verdict" aria-label="篩選標記"><option value="all">全部標記</option><option value="favorite">喜愛</option><option value="reject">略過</option><option value="unmarked">未標記</option></select><select id="library-sort" aria-label="素材排序"><option value="import">匯入順序</option><option value="name">名稱</option><option value="duration">長度</option><option value="captured">拍攝時間</option><option value="rating">評分</option></select></div><button id="folder-open" class="button subtle" type="button">匯入資料夾…</button><button id="bundled-open" class="button subtle" type="button">內建素材與授權…</button></div>
+        <div id="library-count" class="library-count" aria-live="polite"></div><div id="library-list" class="library-list"></div>
+        <div class="library-note"><span>◉</span><p>素材留在你的電腦。<br>輸入本機路徑即可匯入。</p></div>
+      </aside>
+      <section id="shared-preview" class="panel preview-panel">
+        <div class="section-bar"><span class="section-title">預覽</span><span id="preview-meta" class="muted">—</span></div>
+        <div class="preview-wrap"><div id="preview-stage" class="preview-stage"><video id="preview-video" playsinline></video><img id="preview-image" alt=""><canvas id="preview-lut" aria-label="LUT 預覽"></canvas><div id="preview-text" class="preview-text"></div><div id="preview-empty" class="preview-empty"><div class="empty-play">▶</div><strong>畫面會在這裡出現</strong><span>匯入素材並加入時間軸，開始你的故事。</span></div></div></div>
+        <div class="transport"><span id="time-display" class="time-display">00:00.0 <em>/</em> 00:00.0</span><div class="transport-controls"><button id="go-start" class="transport-button" title="回到開頭" aria-label="回到開頭">|◀</button><button id="play" class="play-button" title="播放" aria-label="播放">▶</button><button id="go-end" class="transport-button" title="移至結尾" aria-label="移至結尾">▶|</button></div><span id="project-format" class="muted">直式 · 30 FPS</span></div>
+        <div class="preview-note">重疊音訊可同時預覽；降噪與音量標準化於匯出時處理，倒放與定格音訊預覽靜音。</div>
+        <label class="preview-audio-solo" for="preview-audio-solo">預覽獨聽
+          <select id="preview-audio-solo"><option value="">全部音軌</option></select>
+        </label>
+      </section>
+      <aside id="shared-inspector" class="panel inspector">
+        <div class="panel-heading"><div><div class="eyebrow">PROPERTIES</div><h2 id="inspector-heading">屬性</h2></div></div>
+        <div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>↖</span><strong>選取片段</strong><p>點選時間軸上的素材，調整時間與內容。</p></div></div>
+      </aside>
+    </section>
+    <section id="shared-timeline" class="panel timeline-panel">
+      <div class="timeline-toolbar"><div><div class="eyebrow">YOUR STORY</div><h2>時間軸 <span id="timeline-duration">00:00.0</span></h2></div><div class="tools"><button id="undo" class="tool-button" title="復原（Ctrl+Z）" disabled>↶ <span>復原</span></button><button id="redo" class="tool-button" title="重做（Ctrl+Y）" disabled>↷ <span>重做</span></button><span class="tool-divider"></span><button id="split" class="tool-button" title="在播放頭分割">✂ <span>分割</span></button><button id="delete" class="tool-button" title="刪除選取片段">⌫ <span>刪除</span></button><span class="tool-divider"></span><button id="add-text" class="tool-button" title="加入文字">T <span>文字</span></button><button id="subtitle-open" class="tool-button" title="匯入或匯出 SRT 字幕">SRT <span>字幕</span></button><span class="tool-divider"></span><button id="zoom-out" class="tool-button" title="縮小">−</button><span id="zoom-label" class="zoom-label">100%</span><button id="zoom-in" class="tool-button" title="放大">＋</button></div></div>
+      <div class="timeline-body"><div class="track-labels"><div class="ruler-label">時間</div><div><span class="track-icon">▣</span> 影片</div><div><span class="track-icon">♫</span> 音訊</div><div><span class="track-icon">T</span> 文字</div></div><div id="timeline-scroll" class="timeline-scroll"><div id="timeline-canvas" class="timeline-canvas"><div id="ruler" class="ruler"></div><div id="video-track" class="track" data-track="video"></div><div id="audio-track" class="track" data-track="audio"></div><div id="text-track" class="track" data-track="text"></div><div id="playhead" class="playhead"><span></span></div></div></div></div>
+      <div class="timeline-footer"><span><kbd>空白鍵</kbd> 播放 / 暫停</span><span><kbd>S</kbd> 分割</span><span>拖曳片段可調整位置</span><span id="notice" role="status"></span></div>
+    </section>
+  </main>
+  <main id="color-workspace" class="workspace color-workspace" hidden>
+    <section id="color-upper" class="upper color-upper">
+      <aside class="panel color-clips"><div class="panel-heading"><div><div class="eyebrow">COLOR &amp; EFFECTS</div><h2>時間軸片段</h2></div></div><p class="color-guide">選取影片或圖片片段，調整顏色和現有畫面效果。</p><div id="color-clip-list" class="color-clip-list" aria-label="可調整的片段"></div><p class="color-guide">預覽顯示播放頭位置最上層的畫面；重疊片段時可能與選取的片段不同。</p></aside>
+    </section>
+  </main>
+  <dialog id="bundled-dialog"><div class="dialog-card bundled-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL ASSETS</div><h2>內建素材與授權</h2></div><button id="bundled-close" class="close" type="button" aria-label="關閉">×</button></div><p>音效可試聽後匯入素材庫；字體與 LUT 可在文字和調色選單中選用。所有素材在本機使用。</p><details class="bundled-credit-panel"><summary>本專案標註</summary><p class="field-hint">根據目前時間軸上使用的內建素材整理，請於發布作品時查看並貼上需要的標註。</p><textarea id="bundled-credits" rows="5" readonly aria-label="本專案標註文字"></textarea><div class="dialog-actions"><button id="bundled-refresh" class="button subtle" type="button">重新整理標註</button><button id="bundled-copy" class="button subtle" type="button">複製標註</button></div></details><div class="field-row"><div><label for="bundled-search">搜尋素材</label><input id="bundled-search" type="search" placeholder="名稱、分類、作者或授權" autocomplete="off"></div><div><label for="bundled-kind">素材類型</label><select id="bundled-kind"><option value="all">全部</option><option value="sound">音效</option><option value="font">字體</option><option value="lut">LUT</option></select></div></div><p id="bundled-status" role="status" aria-live="polite"></p><div id="bundled-list" class="bundled-list"></div></div></dialog>
+  <dialog id="subtitle-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL SUBTITLES</div><h2>SRT 字幕</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>匯入會將字幕加入現有文字軌；匯出所有文字片段為 SRT，不會覆寫既有檔案。字幕可重疊，匯入與匯出時會回報。</p><label for="subtitle-action">操作</label><select id="subtitle-action"><option value="import">匯入 SRT</option><option value="export">匯出 SRT</option></select><label for="subtitle-path">本機檔案完整路徑</label><input id="subtitle-path" type="text" placeholder="例如 subtitles.srt" autocomplete="off"><p id="subtitle-error" class="error" aria-live="polite"></p><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="subtitle-submit" class="button primary" value="default">執行</button></div></form></dialog>
+  <dialog id="projects-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL PROJECTS</div><h2>專案管理</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>切換前會自動儲存目前專案。復原／重做歷史僅保留在目前的工作階段。</p><label for="projects-name">新專案或副本名稱</label><input id="projects-name" type="text" maxlength="100" value="未命名專案"><div class="dialog-actions"><button id="project-new" class="button subtle" type="button">建立新專案</button><button id="project-copy" class="button subtle" type="button">另存副本</button></div><div class="dialog-actions"><button id="project-file-export" class="button subtle" type="button">儲存專案檔…</button><button id="project-file-import" class="button subtle" type="button">開啟專案檔…</button></div><p class="field-hint">專案檔只保存剪輯設定和素材的本機路徑，不包含影片或音訊；另存時不會覆寫既有檔案。</p><details><summary>手動輸入專案檔路徑</summary><label for="project-file-path">完整 .json 路徑</label><input id="project-file-path" type="text" autocomplete="off"><div class="dialog-actions"><button id="project-file-export-path" class="button subtle" type="button">儲存至此路徑</button><button id="project-file-import-path" class="button subtle" type="button">開啟此路徑</button></div></details><div id="projects-list" class="projects-list" aria-live="polite"></div><p id="projects-error" class="error" aria-live="polite"></p></form></dialog>
+  <dialog id="checkpoints-dialog"><div class="dialog-card checkpoint-card"><div class="dialog-top"><div><div class="eyebrow">REVIEW CHANGES</div><h2>檢查點與修改對照</h2></div><button id="checkpoints-close" class="close" type="button" aria-label="關閉">×</button></div><p>先儲存一份專案狀態，再與目前內容比較。對照包含你和 AI 的所有修改；每個專案最多 20 個檢查點。</p><label for="checkpoint-name">檢查點名稱</label><div class="checkpoint-row"><input id="checkpoint-name" type="text" maxlength="100" placeholder="例如 剪輯前" autocomplete="off"><button id="checkpoint-create" class="button subtle" type="button">建立檢查點</button></div><label for="checkpoint-select">已保存的檢查點</label><select id="checkpoint-select"></select><div class="checkpoint-actions"><button id="checkpoint-compare" class="button subtle" type="button">查看修改對照</button><button id="checkpoint-restore" class="button subtle" type="button" disabled>還原到此檢查點</button><button id="checkpoint-delete" class="button subtle" type="button">刪除檢查點</button></div><p id="checkpoint-status" class="checkpoint-status" role="status" aria-live="polite"></p><div id="checkpoint-results" class="checkpoint-results" aria-live="polite"></div><div id="checkpoint-confirm" class="checkpoint-confirm" hidden><p>確定還原？檢查點之後你與 AI 的所有修改都會回到當時狀態。還原可用復原功能撤銷。</p><div class="checkpoint-actions"><button id="checkpoint-cancel-restore" class="button subtle" type="button">取消</button><button id="checkpoint-confirm-restore" class="button primary" type="button">確認還原</button></div></div><div id="checkpoint-delete-confirm" class="checkpoint-confirm" hidden><p>確定刪除「<strong id="checkpoint-delete-target"></strong>」？刪除後無法使用此檢查點還原，不會刪除目前專案。</p><div class="checkpoint-actions"><button id="checkpoint-cancel-delete" class="button subtle" type="button">取消</button><button id="checkpoint-confirm-delete" class="button primary" type="button">確認刪除</button></div></div></div></dialog>
+  <dialog id="import-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL FILES</div><h2>匯入本機素材</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>輸入電腦上的影片、圖片或音訊完整路徑。檔案只在本機讀取。</p><label for="import-path">檔案路徑</label><input id="import-path" type="text" placeholder="例如 clip.mp4" autocomplete="off"><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="import-submit" class="button primary" value="default">匯入素材</button></div></form></dialog>
+  <dialog id="folder-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL FOLDER</div><h2>匯入本機資料夾</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>批次加入資料夾內的素材（不包含子資料夾）；影片留在本機，不會上傳。</p><label for="folder-path">資料夾路徑</label><div class="export-folder-row"><input id="folder-path" autocomplete="off" placeholder="本機素材資料夾的完整路徑"><button id="folder-browse" class="button subtle" type="button">瀏覽…</button></div><p id="folder-status" aria-live="polite"></p><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="folder-submit" class="button primary" type="button">匯入資料夾</button></div></form></dialog>
+  <main id="media-workspace" class="media-workspace" hidden>
+    <section id="screen-dialog" class="panel screen-card">
+      <div class="screen-header"><div><div class="eyebrow">REVIEW FOOTAGE</div><h2 id="screen-name">素材篩選</h2></div><span id="screen-state" aria-live="polite">選取素材開始</span></div>
+      <div id="screen-empty" class="screen-empty"><span>▶</span><strong>選擇一個素材</strong><p>在左側匯入或選取素材，預覽後標記喜愛片段。</p></div>
+      <div id="screen-content" class="screen-content" hidden>
+        <div class="source-view"><div class="source-viewer"><video id="screen-video" controls playsinline preload="metadata"></video><audio id="screen-audio" controls preload="metadata"></audio><img id="screen-image" alt="素材預覽"></div><p id="screen-preview-status" aria-live="polite"></p><p class="field-hint">預覽的是原始素材，入出點不會修改原始檔案。</p>
+        <section id="footage-events" aria-labelledby="footage-events-title" hidden>
+          <div class="event-heading">
+            <h3 id="footage-events-title">事件標記</h3>
+            <button id="event-rescan" type="button" class="button subtle">重新分析</button>
+          </div>
+          <p id="event-status" role="status" aria-live="polite"></p>
+          <label id="event-filter-label" hidden>搜尋事件<input id="event-filter" type="search" placeholder="輸入事件名稱或重點"></label>
+          <div id="event-results"></div>
+        </section></div>
+        <div class="screen-controls"><div class="eyebrow">SELECT &amp; MARK</div><h3>候選片段</h3><div class="field-row"><div><label for="screen-in">入點（秒）</label><input id="screen-in" type="number" min="0" step="0.01"><button id="screen-set-in" type="button" class="button subtle">使用目前時間</button></div><div><label for="screen-out">出點（秒）</label><input id="screen-out" type="number" min="0" step="0.01"><button id="screen-set-out" type="button" class="button subtle">使用目前時間</button></div></div><div class="field-row screen-marks"><div><label for="screen-verdict">標記</label><select id="screen-verdict"><option value="unmarked">未標記</option><option value="favorite">喜愛</option><option value="reject">略過</option></select></div><div><label for="screen-rating">評分</label><select id="screen-rating"><option value="0">未評分</option><option value="1">★</option><option value="2">★★</option><option value="3">★★★</option><option value="4">★★★★</option><option value="5">★★★★★</option></select></div></div><label for="screen-tags">素材分類標籤</label><textarea id="screen-tags" maxlength="1700" rows="3" disabled placeholder="例如：人物&#10;雪景&#10;對話"></textarea><p id="screen-tags-hint" class="field-hint">每行填一個標籤，例如場景、人物、活動或畫面狀態；依實際檢查結果標記。</p><label for="screen-note">篩選備註</label><textarea id="screen-note" maxlength="500" rows="4" placeholder="例如：這段畫面穩定，適合做開場"></textarea><p class="field-hint">目前入出點會隨標記儲存；加入時間軸時使用這個範圍。</p><p id="screen-error" class="error" aria-live="polite"></p><div class="screen-actions"><button id="screen-reset" class="button subtle" type="button">還原修改</button><button id="screen-save" class="button primary" type="button">儲存標記</button><button id="screen-add" class="button subtle" type="button">加入時間軸</button></div>
+          <section id="analysis-panel" class="analysis-panel" aria-label="本機候選分析"><div class="eyebrow">LOCAL ANALYSIS</div><h3>本機候選分析</h3><p class="field-hint">抽樣評估畫面亮度、邊緣細節及兩張畫面的差異，提供候選範圍；分數不是精彩程度，也不能保證全段穩定或音質。</p><label class="analysis-check" for="analysis-descriptions"><input id="analysis-descriptions" type="checkbox"><span>加入本機視覺模型的畫面描述</span></label><p class="field-hint">視覺描述需要已配置的本機模型；最多對 4 個高分候選各抽 1 張描述，其他候選不一定有描述。影片與畫面只在本機處理，不使用雲端服務。</p><div class="analysis-actions"><button id="analysis-start" class="button subtle" type="button">分析這支影片</button><button id="analysis-save" class="button primary" type="button" disabled>儲存候選</button><button id="analysis-discard" class="button subtle" type="button" hidden>放棄本次結果</button></div><p id="analysis-status" class="analysis-status" role="status" aria-live="polite">選取影片後可開始分析。</p><p id="analysis-warning" class="analysis-warning" role="status" aria-live="polite" hidden></p><div id="analysis-list" class="analysis-list"></div></section>
+          <section id="continuous-review" class="analysis-panel" aria-label="連續畫面檢查" hidden><div class="eyebrow">CONTINUOUS REVIEW</div><h3>連續畫面檢查</h3><p class="field-hint">以本機原片連續抽樣，找出細節較少或畫面移動較大的時刻；這些指標只是檢查線索，需播放確認。</p><div class="field-row"><div><label for="continuous-start">開始（秒）</label><input id="continuous-start" type="number" min="0" step="0.1"></div><div><label for="continuous-end">結束（秒）</label><input id="continuous-end" type="number" min="0" step="0.1"></div></div><label for="continuous-scope">檢查畫面範圍</label><select id="continuous-scope"><option value="full">完整原片</option><option value="portrait_center">9:16 原片中心</option></select><p class="field-hint">每次最多檢查 30 秒，不會修改原片或上傳素材。9:16 是原片中心範圍，不包含時間軸的片段位移。</p><div class="analysis-actions"><button id="continuous-run" class="button subtle" type="button">檢查這段</button><button id="continuous-stop" class="button subtle" type="button" hidden>停止等待</button></div><p id="continuous-status" class="analysis-status" role="status" aria-live="polite">選取影片後可檢查。</p><div id="continuous-results" class="analysis-list"></div></section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="footage-event-editor" aria-labelledby="event-edit-title">
+    <form id="event-edit-form" class="dialog-card">
+      <h2 id="event-edit-title">編輯事件</h2>
+      <label>事件名稱<input id="event-label" required maxlength="160"></label>
+      <label>重點說明<textarea id="event-reason" maxlength="1500" rows="2"></textarea></label>
+      <div class="event-times">
+        <label>建議入點（秒）<input id="event-start" type="number" min="0" step="any" required></label>
+        <label>關鍵時間（秒）<input id="event-time" type="number" min="0" step="any" required></label>
+        <label>建議出點（秒）<input id="event-end" type="number" min="0" step="any" required></label>
+      </div>
+      <p id="event-edit-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="event-cancel" type="button" class="button subtle">取消</button>
+        <button id="event-save" type="submit" class="button primary">儲存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="settings-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">PROJECT</div><h2>專案設定</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>設定影片輸出的畫面尺寸與影格率。</p><div class="field-row"><div><label for="settings-width">寬度（像素）</label><input id="settings-width" type="number" min="64" max="3840" step="2"></div><div><label for="settings-height">高度（像素）</label><input id="settings-height" type="number" min="64" max="3840" step="2"></div></div><label class="settings-fps-label" for="settings-fps">影格率（FPS）</label><input id="settings-fps" type="number" min="1" max="60" step="1"><div class="preview-preference"><label for="settings-proxy-gpu"><input type="checkbox" id="settings-proxy-gpu"><span>新建預覽代理時優先使用 GPU</span></label><p class="field-hint">只影響新建代理，已存在的代理仍會沿用。GPU 不一定比較快；不支援時會改用 CPU。這項偏好儲存在此瀏覽器。</p></div><p id="settings-error" class="error" aria-live="polite"></p><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="settings-submit" class="button primary" value="default">儲存設定</button></div></form></dialog>
+  <dialog id="export-dialog"><form method="dialog" class="dialog-card export-card"><div class="dialog-top"><div><div class="eyebrow">SAVE VIDEO</div><h2>匯出影片</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p class="export-intro">選擇影片名稱與畫質，完成後儲存在你的電腦。</p>
+    <div class="export-section"><div class="export-section-title">儲存位置</div><label for="export-filename">影片名稱 <span class="export-optional">不需輸入副檔名</span></label><input id="export-filename" type="text" maxlength="220" placeholder="例如 台中騎行精華" autocomplete="off"><label for="export-directory">儲存資料夾</label><div class="export-folder-row"><input id="export-directory" type="text" placeholder="選擇或輸入資料夾路徑" autocomplete="off"><button class="button subtle" id="export-browse" type="button">瀏覽…</button></div><div class="export-destination" id="export-destination" aria-live="polite"></div></div>
+    <div class="export-section"><div class="export-section-title">畫面與格式</div><label for="export-aspect">畫面比例</label><select id="export-aspect"><option value="project">跟隨專案</option><option value="9:16">9:16（直式）</option><option value="16:9">16:9（橫式）</option><option value="1:1">1:1（正方形）</option><option value="4:5">4:5（直式）</option><option value="3:4">3:4（直式）</option><option value="4:3">4:3（橫式）</option></select><label for="export-resolution">解析度</label><select id="export-resolution"></select><div class="export-resolution-note" id="export-resolution-note"></div><label for="export-fit">畫面如何放入</label><select id="export-fit"><option value="contain">完整保留（可能有黑邊）</option><option value="cover">填滿畫面（中心裁切）</option></select><p class="field-hint">選擇填滿時會裁切整個畫面，包含文字；完整保留可能出現黑邊。</p><div class="field-row"><div class="field"><label for="export-format">影片格式</label><select id="export-format"></select></div><div class="field"><label for="export-codec">影片編碼</label><select id="export-codec"></select></div></div><div class="export-codec-note" id="export-codec-note"></div></div>
+    <div class="export-section export-gpu-section"><label class="export-gpu-option" for="export-gpu-processing"><input id="export-gpu-processing" type="checkbox"> <span>優先使用 GPU 解碼與縮放</span></label><p class="field-hint">與影片編碼設定分開。部分處理仍使用 CPU，GPU 與 CPU 間傳輸可能讓匯出變慢；不支援時會使用 CPU。</p></div>
+    <details class="export-advanced"><summary>更多設定：位元率與匯出範圍</summary><div class="field"><label for="export-bitrate">影片位元率（kbps）<span class="export-optional">留白使用預設品質</span></label><input id="export-bitrate" type="number" min="100" max="100000" step="100" placeholder="例如 8000"></div><div class="field-row"><div class="field"><label for="export-range-start">從第幾秒開始</label><input id="export-range-start" type="number" min="0" step="0.01" placeholder="0"></div><div class="field"><label for="export-range-end">到第幾秒結束</label><input id="export-range-end" type="number" min="0" step="0.01" placeholder="影片結尾"></div></div><p class="field-hint">時間以整個時間軸為準；從中途匯出仍需處理前面的畫面。</p></details>
+    <div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="export-submit" class="button primary" value="default">匯出影片</button></div><div id="export-status" class="export-status" aria-live="polite"></div></form></dialog>
+  <dialog id="ride-template-dialog" aria-labelledby="ride-template-heading">
+    <div class="dialog-card ride-template-card">
+      <div class="dialog-top">
+        <h2 id="ride-template-heading">轉場模板</h2>
+        <button id="ride-template-close" class="close" type="button" aria-label="關閉特效模板">×</button>
+      </div>
+      <div class="field-row ride-template-filters">
+        <div><label for="ride-template-search">搜尋轉場模板</label><input id="ride-template-search" type="search" placeholder="例如 城市、撕紙、畫中畫" autocomplete="off"></div>
+        <div><label for="ride-template-group">分類</label><select id="ride-template-group"><option value="">全部</option></select></div><div><label for="ride-template-kind">模板類型</label><select id="ride-template-kind"><option value="">全部</option><option value="preset">轉場</option><option value="matte">動態遮罩</option></select></div>
+      </div>
+      <p id="ride-template-count" class="field-hint" aria-live="polite"></p>
+      <div class="ride-template-body">
+        <div id="ride-template-list" class="ride-template-list" aria-label="搜尋結果"></div>
+        <section class="ride-template-detail" aria-label="模板預覽">
+          <h3 id="ride-template-name">選擇一個模板</h3>
+          <p id="ride-template-description" class="field-hint"></p>
+          <div id="ride-template-preview"></div>
+          <fieldset id="transition-sources" aria-label="建立轉場素材" hidden></fieldset>
+          <button id="ride-template-import" class="button primary" type="button" hidden disabled>加入專案素材庫</button>
+          <p id="ride-template-status" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+  <audio id="preview-audio" preload="metadata"></audio>
+  <script src="/lut-preview.js"></script>
+  <script src="/audio-features.js"></script>
+  <script src="/curve-editor.js"></script>
+  <script src="/continuous-review.js"></script>
+  <script src="/quality-tools.js"></script>
+  <script src="/beat-markers.js"></script>
+  <script src="/local-asr-ui.js"></script>
+  <script src="/public-assets.js"></script>
+  <script src="/footage-events.js"></script>
+  <script src="/app.js"></script>
+  <script src="/bundled-assets.js"></script>
+  <script src="/transition-presets.js"></script>
+  <script src="/transition-bank.js"></script>
+  <script src="/ride-templates.js"></script>
+  <script src="/export-options.js"></script>
+  <script src="/workspace-control.js"></script>
+</body>
+</html>
