@@ -655,6 +655,24 @@
   const qualityTools=window.createQualityTools({getProject:()=>project,request:api,beforeStart:()=>actionQueue,seek:(time)=>{pause();switchWorkspace('edit');playhead=Math.max(0,Math.min(allDuration(),time));renderPreview();}});
   document.querySelector('.quality-check').hidden=true;
   window.createPublicAssetsUI({getProject:()=>project,request:api,applyProject:p=>{project=p;render()},notify,waitForEdits:()=>actionQueue,isSupported:()=>editorCapabilities.public_assets===true});
+  window.createSpotdlUI({
+    request:api,
+    importTrack:async(filename,add_to_timeline)=>{
+      if(!project)throw Error('請先等專案載入。');
+      const owner=project._project_id;
+      pause();
+      const start=playhead;
+      if(!await actionQueue||project?._project_id!==owner)throw Error('專案已切換或尚未儲存，請重新載入後再試。');
+      pendingActions++;
+      try{
+        const result=await api('/api/spotdl/import',{filename,add_to_timeline,start,project_id:owner,revision:project._revision});
+        if(project?._project_id!==owner)throw Error('專案已切換，請重新整理。');
+        project=result.project;
+        render();
+        return result;
+      }finally{pendingActions--}
+    },
+  });
   const asrUI=window.createLocalAsrUI({getProject:()=>project,request:api,applyProject:p=>{project=p;render()},notify,selectedClip:()=>selected?.kind==='clip'?project?.clips.find(c=>c.id===selected.id):null});if(asrUI?.button)asrUI.button.disabled=true;
   $('subtitle-open').onclick=()=>{$('subtitle-error').textContent='';$('subtitle-path').value='';$('subtitle-dialog').showModal()};
   $('subtitle-submit').onclick=async e=>{e.preventDefault();const action=$('subtitle-action').value,path=$('subtitle-path').value.trim();if(!path){$('subtitle-error').textContent='請輸入 SRT 檔案完整路徑';return}$('subtitle-error').textContent='';pendingActions++;try{const result=await api('/api/subtitles',{action,path});if(result.project){project=result.project;render()}$('subtitle-dialog').close();const count=result.count??result.imported??0;const overlaps=Array.isArray(result.overlaps)?result.overlaps.length:0;const cross=Array.isArray(result.existing_overlaps)?result.existing_overlaps.length:0;const detail=action==='import'?`${overlaps?`；匯入字幕內有 ${overlaps} 組重疊`:''}${cross?`；與既有文字有 ${result.existing_overlaps_truncated?'至少 ':''}${cross} 組重疊`:''}`:`${overlaps?`；有 ${overlaps} 組字幕時間重疊`:''}`;notify(`${action==='import'?'已匯入':'已匯出'} ${count} 條字幕${detail}`)}catch(err){$('subtitle-error').textContent=err.message}finally{pendingActions--}};

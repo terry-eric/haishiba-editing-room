@@ -33,6 +33,7 @@ from media_library import collect_folder, set_screening, screening, media_detail
 from subtitles import read_srt, write_srt
 import editor_new_features as new_features
 import public_assets as public_library
+import spotify_assets
 from subtitle_binding import (bind_text, unbind_text, validate_binding,
                               sync_clip_bindings, split_clip_bindings,
                               remove_clip_bindings, subtitle_boundary_warnings)
@@ -228,6 +229,61 @@ def import_public_asset(request):
         except Exception:
             PROJECT=backup; MANAGER.restore(history); raise
         return {'project':view(),'asset':copy.deepcopy(media)}
+
+
+def import_spotdl_track(request):
+    """Add a local music file and optional bound lyrics as one project edit."""
+    global PROJECT
+    on_timeline = request.get('add_to_timeline', True)
+    if type(on_timeline) is not bool:
+        raise ValueError('匯入方式無效')
+    with LOCK:
+        if not isinstance(request.get('project_id'), str) or type(request.get('revision')) is not int:
+            raise ValueError('請提供目前專案與版本')
+        MANAGER.check(request)
+
+    path = spotify_assets.track_path(request.get('filename'))
+    media = probe(str(path))
+    if media['type'] != 'audio':
+        raise ValueError('選取的檔案不是音樂')
+    lines = spotify_assets.read_lrc(path.with_suffix('.lrc')) if on_timeline else []
+
+    with LOCK:
+        MANAGER.check(request)
+        previous = next((item for item in PROJECT['media']
+                         if os.path.normcase(item['path']) == os.path.normcase(media['path'])), None)
+        media = previous or media
+        clip = None
+        lyrics = []
+        if on_timeline:
+            clip = {'id': uid(), 'media_id': media['id'], 'start': request.get('start', 0),
+                    'in': 0, 'out': media['duration'], 'track': 1, 'volume': 1}
+            validate_clip(clip, media)
+            for i, (start, text) in enumerate(lines):
+                end = lines[i + 1][0] if i + 1 < len(lines) else start + 4
+                end = min(end, clip['out'])
+                if not text or end - start < .05 - 1e-9:
+                    continue
+                cue = {'id': uid(), 'text': text, 'start': clip['start'] + start,
+                       'duration': max(.05, end - start), 'y': .85}
+                validate_text(cue)
+                lyrics.append(bind_text(cue, clip))
+        if not previous or clip:
+            backup, history = copy.deepcopy(PROJECT), MANAGER.capture()
+            try:
+                if not previous:
+                    PROJECT['media'].append(media)
+                if clip:
+                    PROJECT['clips'].append(clip)
+                    PROJECT['texts'].extend(lyrics)
+                save()
+                MANAGER.record(backup, PROJECT)
+            except Exception:
+                PROJECT = backup
+                MANAGER.restore(history)
+                raise
+        return {'project': view(), 'media_id': media['id'],
+                'clip_id': clip['id'] if clip else None, 'lyrics_count': len(lyrics)}
 
 
 def import_media_folder(request):
@@ -1094,6 +1150,8 @@ class Handler(BaseHTTPRequestHandler):
                 result=import_media(str(file),d,display_name=name)
             elif path=='/api/public-assets/search': result=public_library.search(d.get('query'),d.get('kind','all'),d.get('limit',10))
             elif path=='/api/public-assets/download': result=import_public_asset(d)
+            elif path=='/api/spotdl/download': result=spotify_assets.download_track(d.get('url'))
+            elif path=='/api/spotdl/import': result=import_spotdl_track(d)
             elif path=='/api/media/import-folder': result=import_media_folder(d)
             elif path=='/api/media/screen': result=screen_media(d)
             elif path=='/api/media/analyze': result=begin_media_analysis(d)
@@ -1133,7 +1191,10 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True})
+            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True})
+        if path=='/api/spotdl':
+            try: return self.respond(200,spotify_assets.list_tracks())
+            except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})
         if path=='/api/transcription-availability':
             return self.respond(200,new_features.availability())
         if path.startswith('/api/transcription/'):

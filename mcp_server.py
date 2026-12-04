@@ -112,6 +112,40 @@ def import_public_asset(page_id: int, project_id: str, revision: int) -> dict[st
     return _request('POST', '/api/public-assets/download', {'page_id':page_id, 'project_id':project_id, 'revision':revision}, timeout=600)
 
 
+@server.tool(annotations=_READ_ONLY)
+def list_spotdl_tracks() -> dict[str, Any]:
+    """List MP3s in the local spotDL folder and flag available timed LRC lyrics."""
+    _require_capability('spotdl')
+    return _request('GET', '/api/spotdl')
+
+
+@server.tool()
+def download_spotdl_track(url: str) -> dict[str, Any]:
+    """Fetch a single public Spotify track via installed spotDL or reuse a local copy.
+
+    Only the URL is used for online lookup. Music and available LRC stay in the
+    local spotDL folder. Import into a project separately with import_spotdl_track.
+    """
+    _require_capability('spotdl')
+    return _request('POST', '/api/spotdl/download', {'url': url}, timeout=180)
+
+
+@server.tool()
+def import_spotdl_track(filename: str, project_id: str, revision: int,
+                        start: float = 0, add_to_timeline: bool = True) -> dict[str, Any]:
+    """Import a filename from list_spotdl_tracks; optionally add music and bound lyrics to the timeline.
+
+    Start is measured in timeline seconds. Use the current project ID and revision.
+    """
+    _require_capability('spotdl')
+    result = _request('POST', '/api/spotdl/import', {
+        'filename': filename, 'project_id': project_id, 'revision': revision,
+        'start': start, 'add_to_timeline': add_to_timeline,
+    })
+    project = result.pop('project')
+    return {**result, 'project_id': project['_project_id'], 'revision': project['_revision']}
+
+
 @server.tool()
 def import_media_folder(path: str, project_id: str | None = None,
                         revision: int | None = None) -> dict[str, Any]:

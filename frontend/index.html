@@ -45,6 +45,7 @@
           <p id="editorial-status" class="field-hint" role="status" hidden></p>
           <ul id="editorial-errors" hidden></ul>
         </div>
+        <div class="library-tools"><button id="spotdl-open" class="button subtle" type="button">音樂與歌詞…</button></div>
         <div id="library-count" class="library-count" aria-live="polite"></div><div id="library-list" class="library-list"></div>
         <div class="library-note"><span>◉</span><p>素材留在你的電腦。<br>輸入本機路徑即可匯入。</p></div>
       </aside>
@@ -151,6 +152,19 @@
       </div>
     </div>
   </dialog>
+  <dialog id="spotdl-dialog" aria-labelledby="spotdl-title">
+    <div class="dialog-card">
+      <div class="dialog-top"><h2 id="spotdl-title">音樂與歌詞</h2><button id="spotdl-close" class="close" type="button" aria-label="關閉">×</button></div>
+      <p class="field-hint">可匯入已下載的歌曲，或貼 Spotify 單曲連結。加入時間軸會從目前播放頭開始。</p>
+      <form id="spotdl-form">
+        <label for="spotdl-url">Spotify 歌曲連結</label>
+        <input id="spotdl-url" type="url" placeholder="https://open.spotify.com/track/…" autocomplete="off" required disabled>
+        <div class="dialog-actions"><button id="spotdl-submit" class="button primary" type="submit" disabled>取得音樂與歌詞</button></div>
+      </form>
+      <p id="spotdl-status" role="status" aria-live="polite"></p>
+      <div id="spotdl-list" class="bundled-list"></div>
+    </div>
+  </dialog>
   <audio id="preview-audio" preload="metadata"></audio>
   <script src="/lut-preview.js"></script>
   <script src="/audio-features.js"></script>
@@ -160,6 +174,7 @@
   <script src="/beat-markers.js"></script>
   <script src="/local-asr-ui.js"></script>
   <script src="/public-assets.js"></script>
+  <script src="/spotdl.js"></script>
   <script src="/footage-events.js"></script>
   <script src="/app.js"></script>
   <script src="/bundled-assets.js"></script>

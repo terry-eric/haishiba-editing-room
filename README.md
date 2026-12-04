@@ -44,6 +44,14 @@ data/models/editorial-clip/textual/model.onnx
 data/models/editorial-clip/textual/tokenizer.json
 ```
 
+## 音樂與時間戳歌詞
+
+在素材庫開啟「音樂與歌詞」，可選用 Windows 音樂資料夾下的 `spotDL` 資料夾中既有的 MP3 和同名 UTF-8 LRC。也可貼上 `open.spotify.com/track/…` 單曲連結，呼叫已安裝的 spotDL 取得音檔和可用的同步歌詞。來源仍須核對使用權。
+
+「只加入素材庫」保留手動排剪。「音樂與歌詞加入時間軸」從目前播放頭放入音樂，歌詞綁定該片段，會隨片段移動與裁切。缺少時間戳時可單獨匯入音樂。
+
+MCP 可用 `list_spotdl_tracks`、`download_spotdl_track`、`import_spotdl_track`。匯入時使用目前的專案 ID 和版本。非預設安裝可由啟動環境設定本機 `RIDE_SPOTDL_LIBRARY` 或 `RIDE_SPOTDL_EXE`，分別指到素材資料夾與 spotDL 執行檔。
+
 ## 本機資料
 
 本儲存庫提供應用程式原始碼。原片、錄音、輸出、字幕、專案資料及模型請留在本機。`data/` 由程式在本機建立。內建素材目錄是空的，額外的字型、調色檔、轉場素材及辨識模型需自行準備。
