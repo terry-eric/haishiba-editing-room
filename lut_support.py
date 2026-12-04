@@ -2,6 +2,8 @@
 from pathlib import Path
 import math
 
+from public_luts import public_presets
+
 PRESET_DIR = Path(__file__).resolve().parent / 'luts'
 PRESETS = [('warm', '暖陽'), ('cool', '冷調'), ('film', '電影感')]
 SLAY_PRESETS = [
@@ -12,21 +14,6 @@ SLAY_PRESETS = [
     ('slay-05-portrait', 'slay 柔和人像'),
 ]
 SLAY_SOURCE_COMMIT = 'a1709044efe115640dde1dee17d4185fc059af0d'
-DAEDAL_PRESETS = [
-    ('DAEDAL_01_Natural_Vivid', '自然鮮明'),
-    ('DAEDAL_02_Alpine', '高山'),
-    ('DAEDAL_03_Coastal', '海岸'),
-    ('DAEDAL_04_Golden_Light', '金色陽光'),
-    ('DAEDAL_05_Green_Forest', '綠色森林'),
-    ('DAEDAL_06_Overcast_Fix', '陰天調整'),
-    ('DAEDAL_07_Urban_Concrete', '城市水泥'),
-    ('DAEDAL_08_Street_Night', '街頭夜景'),
-    ('DAEDAL_09_Autumn', '秋色'),
-    ('DAEDAL_10_Nordic_Doc', '北歐紀實'),
-    ('DAEDAL_11_Clean_Doc', '清晰紀實'),
-    ('DAEDAL_12_Desert_Road', '沙漠公路'),
-]
-DAEDAL_SOURCE_URL = 'https://daedal.art/resources/travel-and-documentary-pack/'
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SIZE = 65
 
@@ -48,19 +35,7 @@ def preset_list():
                             'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ | '
                             'LUT 未修改'),
         })
-    for ident, name in DAEDAL_PRESETS:
-        path = PRESET_DIR / 'daedal' / (ident + '.cube')
-        if not path.is_file():
-            continue
-        presets.append({
-            'id': ident, 'name': f'DAEDAL {name}（Rec.709）', 'path': str(path.resolve()),
-            'author': 'DAEDAL', 'source_url': DAEDAL_SOURCE_URL,
-            'license': 'CC0 1.0', 'license_url': 'https://creativecommons.org/publicdomain/zero/1.0/',
-            'modified': False, 'input_color_space': 'Rec.709',
-            'attribution': (f'LUT: {ident} by DAEDAL | {DAEDAL_SOURCE_URL} | '
-                            'CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/ | '
-                            'LUT 未修改（非強制署名）'),
-        })
+    presets.extend(public_presets(PRESET_DIR))
     return {'presets': presets}
 
 

@@ -367,11 +367,26 @@
       return kind==='clip'?beatTools.nearest(desired,duration):desired;
     }async function up(ev){dragging=false;element.removeEventListener('pointermove',move);if(moved){const next=nextStart(ev);await act(kind==='clip'?{action:'update_clip',clip_id:item.id,changes:{start:next}}:{action:'update_text',text_id:item.id,changes:{start:next}})}else{playhead=Math.max(0,Math.min(allDuration(),original));positionPlayhead();renderPreview()}}});$(`${track}-track`).append(element);if(kind==='clip')audioFeatures.drawWaveform(element,mFor(item.media_id),item)}
   function field(label,key,value,type='number',extra=''){return `<div class="field"><label for="prop-${key}">${label}</label><input id="prop-${key}" data-key="${key}" type="${type}" value="${esc(value)}" ${extra}></div>`}
+  function lutPresetOptions(path){
+    const options=[];
+    const groups=new Map();
+    for(const preset of lutPresets){
+      const option=`<option value="${esc(preset.path)}" ${preset.path===path?'selected':''}>${esc(preset.name)}</option>`;
+      if(!preset.group){
+        options.push(option);
+        continue;
+      }
+      if(!groups.has(preset.group))groups.set(preset.group,[]);
+      groups.get(preset.group).push(option);
+    }
+    for(const [group,items] of groups)options.push(`<optgroup label="${esc(group)}">${items.join('')}</optgroup>`);
+    return options.join('');
+  }
   function renderColorInspector(root,item,media){
     if(!media||!['video','image'].includes(media.type)){
       root.innerHTML='<div class="inspector-empty"><span>◐</span><strong>選取影片或圖片</strong><p>音訊和文字沒有畫面調色控制。請選左側清單或時間軸中的影片或圖片。</p></div>';return;
     }
-    const path=item.lut_path||'',opts=lutPresets.map(p=>`<option value="${esc(p.path)}" ${p.path===path?'selected':''}>${esc(p.name)}</option>`).join('');
+    const path=item.lut_path||'',opts=lutPresetOptions(path);
     root.innerHTML=`<div class="inspector-title">${esc(media.name)}</div><div class="field-heading">LUT 調色</div><div class="field"><label for="lut-preset">調色預設</label><select id="lut-preset"><option value="">無 LUT</option>${opts}<option value="__custom" ${path&&!lutPresets.some(p=>p.path===path)?'selected':''}>自訂 .cube</option></select></div>${field('本機 .cube 路徑','lut_path',path,'text','placeholder="輸入完整路徑，留空移除"')}${field('強度（0–1）','lut_intensity',item.lut_intensity??1,'number','min="0" max="1" step="0.05"')}<p class="field-hint">LUT 的 WebGL 預覽是 8 位元近似值；匯出使用原始 LUT。</p><div class="field-heading">基本調色</div><div class="field-row">${field('亮度（-1 至 1）','brightness',item.brightness??0,'number','min="-1" max="1" step="0.05"')}${field('對比（0–3）','contrast',item.contrast??1,'number','min="0" max="3" step="0.05"')}</div>${field('飽和度（0–3）','saturation',item.saturation??1,'number','min="0" max="3" step="0.05"')}<p class="field-hint">瀏覽器預覽為近似值，請以匯出結果確認。</p><div class="field-heading">畫面淡入／淡出黑場</div><div class="field-row">${field('淡入（秒）','video_fade_in',item.video_fade_in??0,'number','min="0" step="0.1"')}${field('淡出（秒）','video_fade_out',item.video_fade_out??0,'number','min="0" step="0.1"')}</div>${media.type==='video'?`<div class="field-heading">交叉溶接</div>${field('片頭溶接（秒）','transition_in',item.transition_in??0,'number','min="0" step="0.1"')}<p class="field-hint">需與同軌前一片段重疊至少所設定的秒數；聲音會同步交叉淡化。</p>`:''}<p class="field-hint">此頁提供現有畫面效果；模糊、發光和遮罩尚未提供。</p>`;
     root.querySelectorAll('[data-key]').forEach(input=>input.addEventListener('change',async()=>{const value=input.type==='number'?Number(input.value):input.value;if(input.type==='number'&&!Number.isFinite(value)){notify('請輸入有效數字',true);renderInspector();return}await act({action:'update_clip',clip_id:item.id,changes:{[input.dataset.key]:value}})}));
     const preset=root.querySelector('#lut-preset');if(preset)preset.addEventListener('change',async()=>{if(preset.value==='__custom'){root.querySelector('#prop-lut_path').focus();return}await act({action:'update_clip',clip_id:item.id,changes:{lut_path:preset.value}})});
@@ -397,7 +412,7 @@
       if(media?.type==='video') html+=`<div class="field-heading">交叉溶接</div>${field('片頭溶接（秒）','transition_in',item.transition_in??0,'number','min="0" step="0.1"')}<p class="field-hint">先將本片段拖到同軌前一片段上方，重疊至少所設定的秒數；聲音會同步交叉淡化。後方片段 LUT 在預覽時可能近似，匯出會完整套用。</p>`;
       if(media?.type!=='audio') html+=`<div class="field-heading">位置／透明度關鍵影格</div><p class="field-hint">時間為片段內秒數，位置 -1 至 1；數值會在線性插值。共有 ${(item.keyframes||[]).length} 個關鍵影格。</p><div class="field-row"><div class="field"><label for="kf-time">時間（秒）</label><input id="kf-time" type="number" min="0" step="0.1" value="${Math.max(0,Math.min(durationOf(item),playhead-item.start)).toFixed(2)}"></div><div class="field"><label for="kf-opacity">不透明度</label><input id="kf-opacity" type="number" min="0" max="1" step="0.05" value="1"></div></div><div class="field-row"><div class="field"><label for="kf-x">水平位移</label><input id="kf-x" type="number" min="-1" max="1" step="0.05" value="0"></div><div class="field"><label for="kf-y">垂直位移</label><input id="kf-y" type="number" min="-1" max="1" step="0.05" value="0"></div></div><button type="button" class="button subtle" id="kf-add">新增／更新關鍵影格</button> <button type="button" class="button subtle" id="kf-clear">清除關鍵影格</button><p class="field-hint">${(item.keyframes||[]).map(k=>`${k.time.toFixed(2)} 秒 (${k.x}, ${k.y}) 不透明度 ${k.opacity}`).join('<br>')}</p>`;
       if(media?.type==='video'||media?.type==='image'){
-        const path=item.lut_path||'', opts=lutPresets.map(p=>`<option value="${esc(p.path)}" ${p.path===path?'selected':''}>${esc(p.name)}</option>`).join('');
+        const path=item.lut_path||'', opts=lutPresetOptions(path);
         html+=`<div class="field-heading">LUT 調色</div><div class="field"><label for="lut-preset">調色預設</label><select id="lut-preset"><option value="">無 LUT</option>${opts}<option value="__custom" ${path&&!lutPresets.some(p=>p.path===path)?'selected':''}>自訂 .cube</option></select></div>${field('本機 .cube 路徑','lut_path',path,'text','placeholder="輸入完整路徑，留空移除"')}${field('強度（0–1）','lut_intensity',item.lut_intensity??1,'number','min="0" max="1" step="0.05"')}<p class="field-hint">預覽由 GPU 計算，8 位元近似；匯出使用原始 LUT。</p>`;
       }
     } else {

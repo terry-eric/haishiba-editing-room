@@ -1,0 +1,110 @@
+{
+  "daedal": [
+    {
+      "group": "公開｜電影與夜景",
+      "directory": "public/daedal/cinematic",
+      "source_url": "https://daedal.art/resources/cinematic-pack/",
+      "asset": "DAEDAL_Cinematic_Pack.zip",
+      "sha256": "cbece54c88dd4189b86416359686431099c9914638633f42dac11b00ab7296f6",
+      "presets": [
+        {"id": "public-daedal-cinematic-01", "name": "青橙電影 · DAEDAL", "file": "DAEDAL_01_Teal_Orange.cube"},
+        {"id": "public-daedal-cinematic-02", "name": "大片色調 · DAEDAL", "file": "DAEDAL_02_Blockbuster.cube"},
+        {"id": "public-daedal-cinematic-03", "name": "北歐冷調 · DAEDAL", "file": "DAEDAL_03_Nordic.cube"},
+        {"id": "public-daedal-cinematic-04", "name": "沙漠暖色 · DAEDAL", "file": "DAEDAL_04_Desert.cube"},
+        {"id": "public-daedal-cinematic-05", "name": "低明度氛圍 · DAEDAL", "file": "DAEDAL_05_Moody.cube"},
+        {"id": "public-daedal-cinematic-06", "name": "留銀風格 · DAEDAL", "file": "DAEDAL_06_Bleach_Bypass.cube"},
+        {"id": "public-daedal-cinematic-07", "name": "城市夜景 · DAEDAL", "file": "DAEDAL_07_Night_City.cube"},
+        {"id": "public-daedal-cinematic-08", "name": "森林色調 · DAEDAL", "file": "DAEDAL_08_Forest.cube"}
+      ]
+    },
+    {
+      "group": "公開｜底片與黑白",
+      "directory": "public/daedal/film-mono",
+      "source_url": "https://daedal.art/resources/film-and-mono-pack/",
+      "asset": "DAEDAL_Film_and_Mono_Pack.zip",
+      "sha256": "b289fd50d32f9027843b4dd6ed2d3c291159be765d0bb3e67f73045b5e6e752f",
+      "presets": [
+        {"id": "public-daedal-film-mono-01", "name": "250D 日光底片 · DAEDAL", "file": "DAEDAL_01_Stock_250D.cube"},
+        {"id": "public-daedal-film-mono-02", "name": "500T 鎢絲燈底片 · DAEDAL", "file": "DAEDAL_02_Stock_500T.cube"},
+        {"id": "public-daedal-film-mono-03", "name": "400 人像底片 · DAEDAL", "file": "DAEDAL_03_Portrait_400.cube"},
+        {"id": "public-daedal-film-mono-04", "name": "100 反轉片 · DAEDAL", "file": "DAEDAL_04_Reversal_100.cube"},
+        {"id": "public-daedal-film-mono-05", "name": "過期底片 · DAEDAL", "file": "DAEDAL_05_Expired.cube"},
+        {"id": "public-daedal-film-mono-06", "name": "家庭電影 · DAEDAL", "file": "DAEDAL_06_Home_Movie.cube"},
+        {"id": "public-daedal-film-mono-07", "name": "銀鹽黑白 · DAEDAL", "file": "DAEDAL_07_Mono_Silver.cube"},
+        {"id": "public-daedal-film-mono-08", "name": "高反差黑白 · DAEDAL", "file": "DAEDAL_08_Mono_Contrast.cube"}
+      ]
+    },
+    {
+      "group": "公開｜產品與商業",
+      "directory": "public/daedal/clean-commercial",
+      "source_url": "https://daedal.art/resources/clean-commercial-pack/",
+      "asset": "DAEDAL_Clean_Commercial_Pack.zip",
+      "sha256": "9dc9c285441e02172ad02ebe97ccad53c866e414246570586039c5ad0a2c9570",
+      "presets": [
+        {"id": "public-daedal-clean-commercial-01", "name": "乾淨明亮 · DAEDAL", "file": "DAEDAL_01_Clean_Bright.cube"},
+        {"id": "public-daedal-clean-commercial-02", "name": "產品鮮明 · DAEDAL", "file": "DAEDAL_02_Product_Pop.cube"},
+        {"id": "public-daedal-clean-commercial-03", "name": "柔和美妝 · DAEDAL", "file": "DAEDAL_03_Beauty_Soft.cube"},
+        {"id": "public-daedal-clean-commercial-04", "name": "時尚冷調 · DAEDAL", "file": "DAEDAL_04_Fashion_Cool.cube"},
+        {"id": "public-daedal-clean-commercial-05", "name": "企業中性 · DAEDAL", "file": "DAEDAL_05_Corporate_Neutral.cube"},
+        {"id": "public-daedal-clean-commercial-06", "name": "科技藍 · DAEDAL", "file": "DAEDAL_06_Tech_Blue.cube"},
+        {"id": "public-daedal-clean-commercial-07", "name": "食物暖色 · DAEDAL", "file": "DAEDAL_07_Food_Warm.cube"},
+        {"id": "public-daedal-clean-commercial-08", "name": "精品高反差 · DAEDAL", "file": "DAEDAL_08_Luxury_Contrast.cube"}
+      ]
+    },
+    {
+      "group": "公開｜人像與婚禮",
+      "directory": "public/daedal/portrait-wedding",
+      "source_url": "https://daedal.art/resources/wedding-pack/",
+      "asset": "DAEDAL_Wedding_Pack.zip",
+      "sha256": "24689edc83160cc19227a0cd791cecec6da7d0a3fddffa39ec94f8096bc93aaf",
+      "presets": [
+        {"id": "public-daedal-portrait-wedding-01", "name": "象牙白 · DAEDAL", "file": "DAEDAL_01_Ivory.cube"},
+        {"id": "public-daedal-portrait-wedding-02", "name": "黃金時段 · DAEDAL", "file": "DAEDAL_02_Golden_Hour.cube"},
+        {"id": "public-daedal-portrait-wedding-03", "name": "粉彩 · DAEDAL", "file": "DAEDAL_03_Pastel_Bloom.cube"},
+        {"id": "public-daedal-portrait-wedding-04", "name": "柔霧消光 · DAEDAL", "file": "DAEDAL_04_Soft_Matte.cube"},
+        {"id": "public-daedal-portrait-wedding-05", "name": "香檳 · DAEDAL", "file": "DAEDAL_05_Champagne.cube"},
+        {"id": "public-daedal-portrait-wedding-06", "name": "浪漫 · DAEDAL", "file": "DAEDAL_06_Romance.cube"},
+        {"id": "public-daedal-portrait-wedding-07", "name": "清透明亮 · DAEDAL", "file": "DAEDAL_07_Clean_Airy.cube"},
+        {"id": "public-daedal-portrait-wedding-08", "name": "暮光 · DAEDAL", "file": "DAEDAL_08_Evening_Glow.cube"},
+        {"id": "public-daedal-portrait-wedding-09", "name": "自然膚色 · DAEDAL", "file": "DAEDAL_09_Natural_Skin.cube"},
+        {"id": "public-daedal-portrait-wedding-10", "name": "優雅對比 · DAEDAL", "file": "DAEDAL_10_Elegant_Contrast.cube"},
+        {"id": "public-daedal-portrait-wedding-11", "name": "金色晚宴 · DAEDAL", "file": "DAEDAL_11_Golden_Reception.cube"},
+        {"id": "public-daedal-portrait-wedding-12", "name": "低明度婚禮 · DAEDAL", "file": "DAEDAL_12_Moody_Wedding.cube"}
+      ]
+    },
+    {
+      "group": "公開｜旅遊與紀實",
+      "directory": "daedal",
+      "source_url": "https://daedal.art/resources/travel-and-documentary-pack/",
+      "asset": "DAEDAL_Travel_and_Documentary_Pack.zip",
+      "sha256": "737adb64a09048162e66dcbfae3794af8a921496da158b3b5e4857ea0edac480",
+      "presets": [
+        {"id": "DAEDAL_01_Natural_Vivid", "name": "DAEDAL 自然鮮明（Rec.709）", "file": "DAEDAL_01_Natural_Vivid.cube"},
+        {"id": "DAEDAL_02_Alpine", "name": "DAEDAL 高山（Rec.709）", "file": "DAEDAL_02_Alpine.cube"},
+        {"id": "DAEDAL_03_Coastal", "name": "DAEDAL 海岸（Rec.709）", "file": "DAEDAL_03_Coastal.cube"},
+        {"id": "DAEDAL_04_Golden_Light", "name": "DAEDAL 金色陽光（Rec.709）", "file": "DAEDAL_04_Golden_Light.cube"},
+        {"id": "DAEDAL_05_Green_Forest", "name": "DAEDAL 綠色森林（Rec.709）", "file": "DAEDAL_05_Green_Forest.cube"},
+        {"id": "DAEDAL_06_Overcast_Fix", "name": "DAEDAL 陰天調整（Rec.709）", "file": "DAEDAL_06_Overcast_Fix.cube"},
+        {"id": "DAEDAL_07_Urban_Concrete", "name": "DAEDAL 城市水泥（Rec.709）", "file": "DAEDAL_07_Urban_Concrete.cube"},
+        {"id": "DAEDAL_08_Street_Night", "name": "DAEDAL 街頭夜景（Rec.709）", "file": "DAEDAL_08_Street_Night.cube"},
+        {"id": "DAEDAL_09_Autumn", "name": "DAEDAL 秋色（Rec.709）", "file": "DAEDAL_09_Autumn.cube"},
+        {"id": "DAEDAL_10_Nordic_Doc", "name": "DAEDAL 北歐紀實（Rec.709）", "file": "DAEDAL_10_Nordic_Doc.cube"},
+        {"id": "DAEDAL_11_Clean_Doc", "name": "DAEDAL 清晰紀實（Rec.709）", "file": "DAEDAL_11_Clean_Doc.cube"},
+        {"id": "DAEDAL_12_Desert_Road", "name": "DAEDAL 沙漠公路（Rec.709）", "file": "DAEDAL_12_Desert_Road.cube"}
+      ]
+    }
+  ],
+  "striped_purple": {
+    "group": "公開｜特色色調",
+    "directory": "public/stripedpurple",
+    "revision": "9757e8b5147693cab49c3fd674bf23dbe28d6c8e",
+    "presets": [
+      {"id": "public-stripedpurple-snowy-blues", "name": "雪景冷藍 · Striped Purple", "file": "Striped Purple - Snowy Blues.cube", "folder": "Scenic Moods"},
+      {"id": "public-stripedpurple-teal-supreme", "name": "濃青色調 · Striped Purple", "file": "Striped Purple - Teal Supreme.cube", "folder": "Scenic Moods"},
+      {"id": "public-stripedpurple-turquoise", "name": "綠松石色 · Striped Purple", "file": "Striped Purple - Turquoise.cube", "folder": "Avant Garde"},
+      {"id": "public-stripedpurple-woelfelly-neon", "name": "霓虹色調 · Striped Purple", "file": "Striped Purple - Woelfelly Neon.cube", "folder": "Avant Garde"},
+      {"id": "public-stripedpurple-amber-haze", "name": "琥珀薄霧 · Striped Purple", "file": "Striped Purple - Amber Haze.cube", "folder": "Avant Garde"},
+      {"id": "public-stripedpurple-polaroid-mint-cream", "name": "薄荷奶油拍立得 · Striped Purple", "file": "Striped Purple - Polaroid Mint Cream.cube", "folder": "Avant Garde"}
+    ]
+  }
+}

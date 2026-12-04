@@ -40,7 +40,7 @@
     if(!p||!assets)return '';
     const media=new Map((p.media||[]).map(m=>[m.id,m]));
     const usedSounds=new Set((p.clips||[]).map(c=>normalize(media.get(c.media_id)?.path)));
-    const usedLuts=new Set((p.clips||[]).map(c=>normalize(c.lut_path)));
+    const usedLuts=new Set((p.clips||[]).filter(c=>c.lut_path&&(c.lut_intensity??1)>0).map(c=>normalize(c.lut_path)));
     const usedFonts=new Set((p.texts||[]).map(t=>t.font_id));
     const lines=[];
     for(const a of assets.sounds)if(usedSounds.has(normalize(a.path)))lines.push(`音效：${a.name} — ${a.author} | ${a.source_url} | ${a.license} ${a.license_url}（非強制署名）`);

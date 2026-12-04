@@ -9,6 +9,7 @@
 /imports/
 /media/
 /bundled_assets/**
+!/bundled_assets/public-luts.json
 !/bundled_assets/ride-templates.json
 !/bundled_assets/sounds/
 !/bundled_assets/sounds/manifest.json

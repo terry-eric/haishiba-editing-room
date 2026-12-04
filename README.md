@@ -52,9 +52,24 @@ data/models/editorial-clip/textual/tokenizer.json
 
 MCP 可用 `list_spotdl_tracks`、`download_spotdl_track`、`import_spotdl_track`。匯入時使用目前的專案 ID 和版本。非預設安裝可由啟動環境設定本機 `RIDE_SPOTDL_LIBRARY` 或 `RIDE_SPOTDL_EXE`，分別指到素材資料夾與 spotDL 執行檔。
 
+## 公開 LUT 與使用標註
+
+在儲存庫目錄執行下列指令，即可從原作者的固定發布版本下載 54 款 `.cube` 和授權檔到本機 `luts/`。
+
+```powershell
+python install_public_luts.py
+```
+
+重新整理剪輯室，選取影片或圖片，在「調色與特效」的「調色預設」挑選 LUT，再調整強度。開啟「內建素材與授權」可看作者、來源與授權。展開「本專案標註」並按「複製標註」，即可帶出時間軸目前使用的 LUT，同一款只列一次，強度為 0 的項目會略過。
+
+| 來源 | 款數 | 授權與使用標註 |
+| --- | ---: | --- |
+| [DAEDAL](https://daedal.art/luts/)（[五套官方下載](https://github.com/luciansofronie/daedal-downloads/releases/tag/packs-v1)） | 48 | Rec.709 輸入。[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，可選擇在作品說明列出使用來源。 |
+| [Striped Purple](https://github.com/stripedpurple/color-grading-luts/tree/9757e8b5147693cab49c3fd674bf23dbe28d6c8e) | 6 | [MIT](https://github.com/stripedpurple/color-grading-luts/blob/9757e8b5147693cab49c3fd674bf23dbe28d6c8e/LICENSE)，© 2020 Nixua。再散布 LUT 檔案時請一併保留原版 `LICENSE`。 |
+
 ## 本機資料
 
-本儲存庫提供應用程式原始碼。原片、錄音、輸出、字幕、專案資料及模型請留在本機。`data/` 由程式在本機建立。內建素材目錄是空的，額外的字型、調色檔、轉場素材及辨識模型需自行準備。
+本儲存庫提供應用程式原始碼及公開 LUT 清單。原片、錄音、輸出、字幕、專案資料及模型請留在本機。`data/` 由程式在本機建立。額外的字型、調色檔、轉場素材及辨識模型可自行準備。
 
 離線中文辨識會讀取 `RIDE_LOCAL_ASR_MODEL`、`RIDE_LOCAL_ASR_VENDOR` 和 `RIDE_LOCAL_OPENCC` 指定的本機目錄。若要補上 CUDA DLL 目錄，可另外設定 `RIDE_LOCAL_ASR_CUDA_DLL_DIR`。
 
