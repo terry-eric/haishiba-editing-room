@@ -22,3 +22,6 @@
 .event-times { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
 .event-times input { min-width:0;width:100%; box-sizing:border-box; }
 #event-edit-error { color:var(--danger,#ffa99a); }
+#editorial-tools:not([hidden]) { display:grid; gap:6px; padding:0 12px 8px; }
+#editorial-tools p, #editorial-errors { margin:0; overflow-wrap:anywhere; }
+#editorial-errors { max-height:7rem; padding-left:1.2rem; overflow:auto; color:var(--danger,#ffa99a); font-size:.82rem; }

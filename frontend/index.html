@@ -40,6 +40,11 @@
         <div class="panel-heading"><div><div class="eyebrow">YOUR MEDIA</div><h2>素材庫</h2></div><button id="import-open" class="icon-button" aria-label="匯入本機素材" title="匯入本機素材">＋</button></div>
         <div class="tabs"><button class="tab active" data-type="all">全部</button><button class="tab" data-type="video">影片</button><button class="tab" data-type="audio">音訊</button><button class="tab" data-type="image">圖片</button><button type="button" class="tab" data-type="transition">轉場</button></div>
         <div class="library-tools"><input id="library-search" type="search" placeholder="搜尋素材名稱或分類" aria-label="搜尋素材名稱或分類"><select id="library-tags" aria-label="素材分類篩選"><option value="__all">全部分類</option><option value="__none">未分類</option></select><div class="library-tool-row"><select id="library-verdict" aria-label="篩選標記"><option value="all">全部標記</option><option value="favorite">喜愛</option><option value="reject">略過</option><option value="unmarked">未標記</option></select><select id="library-sort" aria-label="素材排序"><option value="import">匯入順序</option><option value="name">名稱</option><option value="duration">長度</option><option value="captured">拍攝時間</option><option value="rating">評分</option></select></div><button id="folder-open" class="button subtle" type="button">匯入資料夾…</button><button id="bundled-open" class="button subtle" type="button">內建素材與授權…</button></div>
+        <div id="editorial-tools" hidden>
+          <div class="event-actions"><button id="editorial-all" class="button subtle" type="button">篩選專案毛片</button><button id="editorial-cancel" class="button subtle" type="button" hidden>取消篩選</button></div>
+          <p id="editorial-status" class="field-hint" role="status" hidden></p>
+          <ul id="editorial-errors" hidden></ul>
+        </div>
         <div id="library-count" class="library-count" aria-live="polite"></div><div id="library-list" class="library-list"></div>
         <div class="library-note"><span>◉</span><p>素材留在你的電腦。<br>輸入本機路徑即可匯入。</p></div>
       </aside>
@@ -83,9 +88,10 @@
         <section id="footage-events" aria-labelledby="footage-events-title" hidden>
           <div class="event-heading">
             <h3 id="footage-events-title">事件標記</h3>
-            <button id="event-rescan" type="button" class="button subtle">重新分析</button>
+            <div class="event-actions"><button id="editorial-one" type="button" class="button subtle" hidden>篩選這支毛片</button><button id="event-rescan" type="button" class="button subtle">重新分析</button></div>
           </div>
           <p id="event-status" role="status" aria-live="polite"></p>
+          <p id="editorial-evidence" class="field-hint" hidden></p>
           <label id="event-filter-label" hidden>搜尋事件<input id="event-filter" type="search" placeholder="輸入事件名稱或重點"></label>
           <div id="event-results"></div>
         </section></div>

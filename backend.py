@@ -1133,7 +1133,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True})
+            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True})
         if path=='/api/transcription-availability':
             return self.respond(200,new_features.availability())
         if path.startswith('/api/transcription/'):

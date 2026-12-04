@@ -1,9 +1,97 @@
 'use strict';
-window.createFootageEventPanel = function ({api, getProject, accept}) {
+window.createFootageEventPanel = function ({api, getProject, accept, prepare}) {
   const el = id => document.getElementById(id);
   const panel = el('footage-events'), status = el('event-status'), scanButton = el('event-rescan');
   const results = el('event-results'), dialog = el('footage-event-editor'), video = el('screen-video');
   let selection = null, rendered = '', editing = null, seekWhenReady = null;
+  let editorialSupported = false, editorialJob = null, reportedProject = null;
+
+  function editorialMessage(text) {
+    const label = el('editorial-status');
+    label.hidden = !text;
+    if (label.textContent !== text) label.textContent = text;
+  }
+
+  function refreshEditorial() {
+    const project = getProject();
+    const running = !!editorialJob && editorialJob.project === project?._project_id;
+    el('editorial-tools').hidden = !editorialSupported;
+    el('editorial-all').disabled = running || !project?.media.some(media => media.type === 'video');
+    el('editorial-one').hidden = !editorialSupported;
+    el('editorial-one').disabled = running || !!selection?.scanning;
+    el('editorial-cancel').hidden = !running || !editorialJob?.id;
+    const info = mediaOf(selection)?.editorial;
+    el('editorial-evidence').hidden = !info;
+    el('editorial-evidence').textContent = info ? `${info.status} · 抽樣 ${info.samples} 幀 · 最長間隔 ${info.max_gap} 秒` : '';
+    if (!running && project?._project_id !== reportedProject) {
+      editorialMessage('');
+      el('editorial-errors').replaceChildren();
+      el('editorial-errors').hidden = true;
+    }
+  }
+
+  async function startEditorial(mediaId) {
+    const project = getProject();
+    if (!editorialSupported || !project || editorialJob) return;
+    const task = {project:project._project_id};
+    editorialJob = task;
+    reportedProject = task.project;
+    el('editorial-cancel').disabled = false;
+    el('editorial-errors').replaceChildren();
+    el('editorial-errors').hidden = true;
+    refreshEditorial();
+    try {
+      if (!await prepare() || getProject()?._project_id !== task.project) return;
+      editorialMessage('正在準備本機毛片篩選…');
+      const state = getProject();
+      let job = await api('/api/events', {action:'editorial_scan', project_id:task.project,
+                                         revision:state._revision, ...(mediaId ? {media_id:mediaId, force:true} : {})});
+      task.id = job.job_id;
+      refreshEditorial();
+      while (job.status === 'running') {
+        editorialMessage(`篩選中 · ${job.finished} / ${job.total} 支 · ${job.progress}%${job.current_name ? ` · ${job.current_name}` : ''}`);
+        await new Promise(resolve => setTimeout(resolve,1000));
+        if (getProject()?._project_id !== task.project) return;
+        job = await api('/api/events/job/' + encodeURIComponent(task.id));
+      }
+      if (getProject()?._project_id !== task.project) return;
+      if (job.status === 'completed') {
+        accept(await api('/api/project'));
+        editorialMessage(`已儲存 ${job.saved} 支影片的毛片標記 · 已有結果 ${job.skipped} 支 · 失敗 ${job.failed} 支`);
+      } else if (job.status === 'cancelled') {
+        editorialMessage('已取消這批毛片篩選。');
+      } else {
+        editorialMessage(job.error || '毛片篩選未完成。');
+      }
+      for (const error of job.errors || []) {
+        const item = document.createElement('li');
+        item.textContent = `${error.name} · ${error.error}`;
+        el('editorial-errors').append(item);
+      }
+      el('editorial-errors').hidden = !el('editorial-errors').childElementCount;
+    } catch (error) {
+      if (getProject()?._project_id === task.project) editorialMessage(error.message);
+    } finally {
+      if (editorialJob === task) editorialJob = null;
+      refreshEditorial();
+    }
+  }
+
+  el('editorial-all').onclick = () => startEditorial();
+  el('editorial-one').onclick = () => startEditorial(selection?.media);
+  el('editorial-cancel').onclick = async () => {
+    const project = getProject(), task = editorialJob;
+    if (!task?.id || project?._project_id !== task.project) return;
+    const button = el('editorial-cancel');
+    button.disabled = true;
+    try {
+      await api('/api/events', {action:'editorial_cancel', job_id:task.id,
+                                project_id:task.project, revision:project._revision});
+    } catch (error) {
+      editorialMessage(error.message);
+      button.disabled = false;
+    }
+  };
 
   function current(view) {
     return view && selection === view && getProject()?._project_id === view.project;
@@ -47,6 +135,7 @@ window.createFootageEventPanel = function ({api, getProject, accept}) {
   async function scan(view, force) {
     if (!current(view) || view.scanning) return;
     view.scanning = true; scanButton.disabled = true;
+    refreshEditorial();
     message(view,'正在檢查素材並尋找事件…');
     try {
       let job = await post(view,'scan', force ? {force:true} : {});
@@ -77,6 +166,7 @@ window.createFootageEventPanel = function ({api, getProject, accept}) {
     } finally {
       view.scanning = false;
       if (current(view)) scanButton.disabled = false;
+      refreshEditorial();
     }
   }
   function edit(view,event) {
@@ -150,6 +240,7 @@ window.createFootageEventPanel = function ({api, getProject, accept}) {
     return item;
   }
   function refresh() {
+    refreshEditorial();
     const view = selection, media = mediaOf(view);
     if (!media) return;
     const events = media.events || [];
@@ -166,6 +257,7 @@ window.createFootageEventPanel = function ({api, getProject, accept}) {
   function close() {
     selection = null; seekWhenReady = null; rendered = '';
     panel.hidden = true; status.textContent = ''; el('event-filter').value = ''; results.replaceChildren();
+    refreshEditorial();
     if (dialog.open) dialog.close();
   }
   scanButton.onclick = () => scan(selection,true);
@@ -176,7 +268,11 @@ window.createFootageEventPanel = function ({api, getProject, accept}) {
     selection = {project:projectId,media:media.id};
     panel.hidden = false;
     refresh();
-    void scan(selection,false);
+    if (!media.editorial && !media.events?.length && editorialJob?.project !== projectId) void scan(selection,false);
   }
-  return {open,close,refresh};
+  function setEditorialSupported(supported) {
+    editorialSupported = supported;
+    refreshEditorial();
+  }
+  return {open,close,refresh,setEditorialSupported};
 };

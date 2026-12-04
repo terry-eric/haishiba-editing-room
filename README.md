@@ -24,6 +24,26 @@ python -m venv .venv
 | 版本對照 | 保留前一版並比對需要確認的片段。 |
 | 匯出 | 回看整支影片，確認畫面比例和聲音後輸出。 |
 
+## 本機毛片篩選
+
+在素材庫按「篩選專案毛片」處理目前專案裡的影片，或進入素材篩選，在「事件標記」按「篩選這支毛片」。結果按風景、出發／起勢、自由感／開闊、人物等標籤查找。每個事件附原片關鍵時間與建議入出點，可點「跳到重點」預覽，或用「加入時間軸」取用該範圍。
+
+剪輯室沿整段分散取樣，用本機 CLIP 辨識畫面用途，並在部分起勢候選附近加密取樣。短暫動作、原聲和完整的連續觀感仍需回看片段。分類會出現在素材庫篩選器，並保留既有的手動評分、標籤與入出點。批次完成後儲存，可一次復原。已分析且來源和模型相同的影片會略過，單支可重新篩選。
+
+安裝選用套件：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-editorial.txt
+```
+
+從 [Immich 的 ViT-B-32 OpenAI 模型](https://huggingface.co/immich-app/ViT-B-32__openai/tree/main) 取得下列三檔，並保留子目錄結構。模型只需準備一次，取樣與推論均在本機執行。
+
+```text
+data/models/editorial-clip/visual/model.onnx
+data/models/editorial-clip/textual/model.onnx
+data/models/editorial-clip/textual/tokenizer.json
+```
+
 ## 本機資料
 
 本儲存庫提供應用程式原始碼。原片、錄音、輸出、字幕、專案資料及模型請留在本機。`data/` 由程式在本機建立。內建素材目錄是空的，額外的字型、調色檔、轉場素材及辨識模型需自行準備。

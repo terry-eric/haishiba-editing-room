@@ -10,6 +10,7 @@ import re
 from uuid import uuid4
 
 from media_library import _local_existing, _preview_source
+from editorial_service import EditorialScans, is_editorial, validate_metadata
 
 VERSION = 1
 MAX_MARKERS = 512
@@ -60,6 +61,7 @@ def _event(value, duration):
 
 def validate_media(media):
     """Called on a detached project-import/checkpoint document."""
+    validate_metadata(media)
     if 'events' not in media and 'event_scan' not in media:
         return
     rows = media.get('events',[])
@@ -80,6 +82,15 @@ def validate_media(media):
                 or any(not isinstance(i,str) or not IDENT.fullmatch(i) or i in ids for i in removed)):
             raise ValueError('略過事件紀錄無效')
     media['events']=events
+
+
+def sync_scan_count(scan, rows):
+    result = {**scan, 'count': len(rows), 'described_count': sum(bool(event.get('described')) for event in rows)}
+    if not rows and result.get('semantic'):
+        result['semantic_status'] = 'no_events'
+    elif result.get('semantic_status') == 'observed' and not result['described_count']:
+        result['semantic_status'] = 'technical_only'
+    return result
 
 
 def _change(editor, fn):
@@ -103,6 +114,7 @@ class Events:
         self.jobs = {}
         self.active = {}
         self.workers = ThreadPoolExecutor(max_workers=1,thread_name_prefix='footage-events')
+        self.editorial = EditorialScans(self)
 
     def _remember(self, owner, media_id, status):
         if len(self.jobs)>=200:
@@ -125,6 +137,8 @@ class Events:
         force=request.get('force',False)
         if type(semantic)!=bool or type(force)!=bool: raise ValueError('掃描選項應為布林值')
         owner=editor.MANAGER.current_id
+        if owner in self.editorial.active:
+            raise ValueError('此專案的毛片篩選正在執行。')
         group=(owner,media['id'])
         source=source_key(media)
         profile=vision_profile(semantic)
@@ -188,6 +202,10 @@ class Events:
                     removed.update(old_scan.get('removed',[]))
                     for old in media.get('events',[]):
                         if old.get('edited'): fresh[old['id']]=old
+                if (media.get('editorial') or {}).get('source') == source:
+                    for old in media.get('events', []):
+                        if is_editorial(old['id']):
+                            fresh[old['id']] = old
                 for ident in removed: fresh.pop(ident,None)
                 events=sorted(fresh.values(),key=lambda v:(v['time'],v['id']))
                 if len(events)>MAX_MARKERS: raise ValueError('事件數量超過上限')
@@ -213,6 +231,8 @@ class Events:
             if not isinstance(request.get('project_id'),str) or (op!='list' and type(request.get('revision'))!=int):
                 raise ValueError('請提供目前的專案識別碼與版本')
             editor.MANAGER.check(request)
+            if op=='editorial_scan': return self.editorial.start(request)
+            if op=='editorial_cancel': return self.editorial.cancel(request)
             media=editor.find(editor.PROJECT['media'],request.get('media_id'))
             if media['type']!='video': raise ValueError('請選取影片素材')
             if op=='scan': return self._scan(media,request)
@@ -221,7 +241,8 @@ class Events:
             rows=media.get('events',[])
             event=editor.find(rows,request.get('event_id'))
             scan=media.get('event_scan',{})
-            if scan.get('source') and source_key(media)!=scan['source']:
+            source_scan = media.get('editorial') if is_editorial(event['id']) else scan
+            if source_scan and source_scan.get('source') and source_key(media)!=source_scan['source']:
                 raise ValueError('來源素材已變更，請重新找重點')
             if op=='add_clip':
                 params={k:request[k] for k in ('project_id','revision','start','track') if k in request}
@@ -236,14 +257,11 @@ class Events:
                     rows.sort(key=lambda r:(r['time'],r['id']))
                 else:
                     rows.remove(event)
-                    if scan:
-                        removed=scan.setdefault('removed',[])
+                    if source_scan:
+                        removed=source_scan.setdefault('removed',[])
                         if len(removed)>=MAX_MARKERS: raise ValueError('略過事件已達上限')
                         removed.append(event['id'])
-                        scan['count']=len(rows)
-                        scan['described_count']=sum(bool(e.get('described')) for e in rows)
-                        if not rows and scan.get('semantic'):scan['semantic_status']='no_events'
-                        elif scan.get('semantic_status')=='observed' and not scan['described_count']:
-                            scan['semantic_status']='technical_only'
+                    if scan:
+                        media['event_scan']=sync_scan_count(scan,rows)
             _change(editor,modify)
             return {'project':editor.view()}
