@@ -6,6 +6,7 @@
 .preview-text-item{width:max-content}
 .bundled-card{width:min(760px,90vw);max-height:88vh;overflow:auto}.bundled-card h3{margin:20px 0 8px}.bundled-list{display:grid;gap:8px}.bundled-item{padding:12px;margin:8px 0;border:1px solid #35403a;border-radius:8px;background:#111714}.bundled-item p{margin:5px 0}.bundled-item a{color:#c8f577}.bundled-item audio{display:block;width:min(100%,360px);height:36px;margin:10px 0}.bundled-item button{padding:7px 10px}.bundled-card textarea{width:100%;resize:vertical;background:#111714;color:#eef4ee;border:1px solid #35403a;border-radius:6px;padding:9px;font:inherit;line-height:1.5}.bundled-meta,.bundled-links{font-size:12px;color:#a9b5ab}.bundled-card button:disabled{opacity:.5;cursor:not-allowed}
 .bundled-credit-panel{margin:12px 0 18px;padding:12px;border:1px solid #35403a;border-radius:8px}.bundled-credit-panel summary{cursor:pointer;font-weight:600;color:#e1e6e2}.bundled-card .field-row>div{min-width:0}
+#bundled-lut-usage{display:grid;gap:6px;margin:10px 0}#bundled-lut-usage .bundled-item{overflow-wrap:anywhere}#bundled-lut-usage .button{margin-top:6px}#lut-source-form{padding:10px;margin:10px 0;border:1px solid #35403a;border-radius:8px}#lut-source-form h3{margin-top:0}#lut-source-form select[multiple]{height:auto}#bundled-credits{margin-top:10px}
 
 /* Let the entire shared library scroll: controls must not squeeze its cards out of view. */
 .library{min-height:0;overflow-y:auto;overscroll-behavior:contain}

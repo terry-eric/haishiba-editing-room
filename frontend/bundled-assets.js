@@ -3,6 +3,12 @@
   const $ = id => document.getElementById(id);
   const dialog=$('bundled-dialog'), list=$('bundled-list'), status=$('bundled-status');
   let assets=null, creditProjectId=null, sequence=0, copying=false;
+  const emptyCredits='目前時間軸沒有可列出的素材標註。';
+  const lutPanel=window.createProjectLutPanel({
+    save:(source,remove,project)=>window.bundledEditor.saveLutSource(source,remove,project),
+    updated:refreshCredits,
+    report:message=>{status.textContent=message},
+  });
   const text=(tag,value,cls='')=>{const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;return el};
   function link(label,url){const a=text('a',label);try{const parsed=new URL(url);if(parsed.protocol==='https:'){a.href=parsed.href;a.target='_blank';a.rel='noopener noreferrer'}}catch(_){}return a}
   const normalize=path=>String(path||'').replaceAll('/','\\').toLowerCase();
@@ -40,11 +46,10 @@
     if(!p||!assets)return '';
     const media=new Map((p.media||[]).map(m=>[m.id,m]));
     const usedSounds=new Set((p.clips||[]).map(c=>normalize(media.get(c.media_id)?.path)));
-    const usedLuts=new Set((p.clips||[]).filter(c=>c.lut_path&&(c.lut_intensity??1)>0).map(c=>normalize(c.lut_path)));
     const usedFonts=new Set((p.texts||[]).map(t=>t.font_id));
     const lines=[];
     for(const a of assets.sounds)if(usedSounds.has(normalize(a.path)))lines.push(`音效：${a.name} — ${a.author} | ${a.source_url} | ${a.license} ${a.license_url}（非強制署名）`);
-    for(const a of assets.luts)if(usedLuts.has(normalize(a.path)))lines.push(a.attribution);
+    lines.push(...lutPanel.credits(p,assets.luts));
     for(const a of assets.fonts)if(usedFonts.has(a.id))lines.push(`字體：${a.name} — ${a.author} | ${a.source_url} | ${a.license} ${a.license_url}（影片非強制署名）`);
     lines.push(...publicCredits(p,media));
     return lines.join('\n');
@@ -65,20 +70,58 @@
     }
     list.append(section);
   }
-  function refreshCredits(project){const value=credits(project);creditProjectId=project._project_id;$('bundled-credits').value=value||'目前時間軸沒有使用已登記授權資訊的素材，其他素材請自行核對。';$('bundled-copy').disabled=!value;return value}
+  function refreshCredits(project){
+    lutPanel.render(project,assets.luts);
+    const value=credits(project);
+    creditProjectId=project._project_id;
+    $('bundled-credits').value=value||emptyCredits;
+    $('bundled-copy').disabled=!value;
+  }
   async function latestProject(){await window.bundledEditor.waitForEdits();const response=await fetch('/api/project');if(!response.ok)throw Error('無法讀取最新專案，請稍後再試。');const project=await response.json();if(!project||typeof project._project_id!=='string'||!Array.isArray(project.media)||!Array.isArray(project.clips)||!Array.isArray(project.texts))throw Error('最新專案資料無法讀取，請稍後再試。');return project}
   function renderList(){if(!assets)return;list.querySelectorAll('audio').forEach(a=>a.pause());list.replaceChildren();const query=$('bundled-search').value.trim().toLocaleLowerCase(),kind=$('bundled-kind').value||'all';const matches=items=>items.filter(item=>[item.name,item.author,item.license,item.category].some(v=>String(v||'').toLocaleLowerCase().includes(query)));if(kind==='all'||kind==='sound')addSection('音效',matches(assets.sounds),'sound');if(kind==='all'||kind==='font')addSection('字體',matches(assets.fonts),'font');if(kind==='all'||kind==='lut')addSection('LUT',matches(assets.luts),'lut')}
   $('bundled-search').addEventListener('input',renderList);
   $('bundled-kind').addEventListener('change',renderList);
-  $('bundled-open').onclick=async()=>{const ticket=++sequence;status.textContent='正在讀取本機素材…';$('bundled-credits').value='';$('bundled-copy').disabled=true;$('bundled-refresh').disabled=true;dialog.showModal();try{const response=await fetch('/api/bundled-assets');const data=await response.json();if(!response.ok)throw Error(response.status===404?'請重新啟動本機編輯器以載入新版素材。':(data.error||'讀取素材失敗'));const project=await latestProject();if(ticket!==sequence)return;assets=data;$('bundled-search').value='';$('bundled-kind').value='all';renderList();refreshCredits(project);$('bundled-refresh').disabled=false;status.textContent=''}catch(e){if(ticket!==sequence)return;assets=null;creditProjectId=null;list.replaceChildren();$('bundled-credits').value='';$('bundled-copy').disabled=true;$('bundled-refresh').disabled=true;status.textContent=e.message}};
-  dialog.addEventListener('close',()=>{sequence++;dialog.querySelectorAll('audio').forEach(a=>a.pause())});
+  async function openAssets(kind){
+    const ticket=++sequence;
+    assets=null;
+    status.textContent='正在讀取本機素材…';
+    list.replaceChildren();
+    $('bundled-lut-usage').replaceChildren();
+    $('bundled-credits').value='';
+    $('bundled-copy').disabled=true;
+    $('bundled-refresh').disabled=true;
+    $('lut-source-add-baked').disabled=true;
+    dialog.querySelector('.bundled-credit-panel').open=kind==='lut';
+    dialog.showModal();
+    try{
+      const [response,project]=await Promise.all([fetch('/api/bundled-assets'),latestProject()]);
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'讀取素材失敗');
+      if(ticket!==sequence)return;
+      assets=data;
+      $('bundled-search').value='';
+      $('bundled-kind').value=kind;
+      renderList();
+      refreshCredits(project);
+      $('bundled-refresh').disabled=false;
+      status.textContent='';
+    }catch(e){
+      if(ticket!==sequence)return;
+      assets=null;
+      creditProjectId=null;
+      status.textContent=e.message;
+    }
+  }
+  $('bundled-open').onclick=()=>openAssets('all');
+  $('project-luts-open').onclick=()=>openAssets('lut');
+  dialog.addEventListener('close',()=>{sequence++;lutPanel.closeEditor();dialog.querySelectorAll('audio').forEach(a=>a.pause())});
   $('bundled-close').onclick=()=>dialog.close();
   $('bundled-refresh').onclick=async()=>{
     if(copying||!assets)return;
     const ticket=sequence;copying=true;$('bundled-copy').disabled=true;$('bundled-refresh').disabled=true;
     try{const project=await latestProject();if(ticket!==sequence)return;refreshCredits(project);status.textContent='已重新整理標註，請確認內容。'}
     catch(e){if(ticket===sequence)status.textContent=`${e.message||'無法讀取最新專案。'} 標註未更新。`}
-    finally{copying=false;if(ticket===sequence){$('bundled-refresh').disabled=false;$('bundled-copy').disabled=!$('bundled-credits').value||$('bundled-credits').value==='目前時間軸沒有使用已登記授權資訊的素材，其他素材請自行核對。'}}
+    finally{copying=false;if(ticket===sequence){$('bundled-refresh').disabled=false;$('bundled-copy').disabled=!$('bundled-credits').value||$('bundled-credits').value===emptyCredits}}
   };
   $('bundled-copy').onclick=async()=>{
     if(copying||!assets)return;
@@ -95,6 +138,6 @@
       if(!latest){refreshCredits(project);return}
       try{await navigator.clipboard.writeText(latest);if(ticket===sequence)status.textContent='已複製標註文字。'}
       catch(_){if(ticket===sequence){$('bundled-credits').select();status.textContent='無法自動複製，請手動複製已選取的文字。'}}
-    }finally{copying=false;if(ticket===sequence)$('bundled-copy').disabled=!$('bundled-credits').value||$('bundled-credits').value==='目前時間軸沒有使用已登記授權資訊的素材，其他素材請自行核對。'}
+    }finally{copying=false;if(ticket===sequence)$('bundled-copy').disabled=!$('bundled-credits').value||$('bundled-credits').value===emptyCredits}
   };
 })();

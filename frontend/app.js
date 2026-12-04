@@ -736,6 +736,18 @@
       if(screenSaving&&!await screenSaving)throw Error('素材標記未儲存，請先修正後再查看標註。');
       if(screenDirty)throw Error('素材標記尚未儲存，請先儲存後再查看標註。');
     },
+    saveLutSource:async(source,remove,owner)=>{
+      await window.bundledEditor.waitForEdits();
+      pendingActions++;
+      try{
+        const result=await api('/api/action',{
+          action:'lut_source', source, remove, project_id:owner._project_id, revision:owner._revision,
+        });
+        if(project?._project_id!==result.project._project_id)throw Error('專案已切換，請重新讀取標註。');
+        if(result.project._revision>=project._revision){project=result.project;render()}
+        return project;
+      }finally{pendingActions--}
+    },
     pausePreview:pause,
     importSound:path=>importBundledAsset('/api/import',{path},'音效已加入素材庫'),
     importTemplate:id=>importBundledAsset('/api/ride-templates/import',{id},'特效素材已加入素材庫')

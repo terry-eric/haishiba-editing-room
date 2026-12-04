@@ -44,6 +44,7 @@ from event_service import Events, validate_media as validate_event_media
 from analysis_jobs import start_analysis, start_continuous_analysis, analysis_status, source_fingerprint, validate_saved_analysis
 from quality_check import scan_export_audio
 from review_checkpoints import create_checkpoint, list_checkpoints, read_checkpoint, compare_checkpoint, delete_checkpoint
+from lut_sources import update_lut_source, validate_lut_sources
 from export_options import (capabilities as export_capabilities, resolve_export,
                             output_args as export_output_args, default_export_directory,
                             default_export_filename, pick_export_directory, assert_local_path)
@@ -608,6 +609,8 @@ def validate_imported_project(project, *, rename_import=True):
             m['analysis']=validate_saved_analysis(m['analysis'],m)
         if not resolved_path.is_file(): missing.append(path)
         known[m['id']]=m
+    if 'lut_sources' in p:
+        p['lut_sources'] = validate_lut_sources(p['lut_sources'], p['media'])
     ids=set()
     for clip in p['clips']:
         if not isinstance(clip,dict) or not isinstance(clip.get('id'),str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',clip['id']) or clip['id'] in ids:
@@ -806,6 +809,10 @@ def apply_edit(data):
         t=find(PROJECT['texts'],data.get('text_id')); PROJECT['texts'].remove(t)
     elif a == 'beat_markers':
         PROJECT['beat_markers'] = validate_beat_markers(data.get('times'))
+    elif a == 'lut_source':
+        if data.get('project_id') is None or data.get('revision') is None:
+            raise ValueError('請重新讀取專案再修改 LUT 來源')
+        update_lut_source(PROJECT, data.get('source'), remove=data.get('remove') is True)
     elif a == 'settings':
         if 'name' in data:
             if not isinstance(data['name'],str) or len(data['name'])>100: raise ValueError('專案名稱無效')
