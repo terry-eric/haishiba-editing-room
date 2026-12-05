@@ -18,7 +18,8 @@ from urllib.parse import urlparse, unquote, parse_qs, urlencode
 
 import av
 from PIL import Image
-from lut_support import ffmpeg_domain_filter, load_cube, preset_list, write_cube
+import master_grade
+from lut_support import load_cube, preset_list, stage_export_lut
 from font_styles import available_fonts, default_font, font_path
 from text_shadow import SHADOW_FIELDS, create_shadow
 from bundled_catalog import catalog, sound_path
@@ -569,6 +570,8 @@ def validate_text(t):
 def validate_imported_project(project, *, rename_import=True):
     """Validate a detached copy before it can become the active project."""
     p = copy.deepcopy(project)
+    if 'global_grade' in p:
+        p['global_grade'] = master_grade.validate(p['global_grade'])
     p['beat_markers'] = validate_beat_markers(p.get('beat_markers', []))
     name = p.get('name')
     if not isinstance(name,str) or not name.strip() or len(name)>100:
@@ -681,7 +684,7 @@ def batch_actions(data):
     if not isinstance(data.get('project_id'), str) or type(data.get('revision')) is not int:
         raise ValueError('批次剪輯需要 project_id 和 revision')
     allowed = {'add_clip', 'update_clip', 'split', 'delete_clip', 'add_text', 'update_text',
-               'delete_text', 'update_texts_shadow', 'settings', 'beat_markers'}
+               'delete_text', 'update_texts_shadow', 'settings', 'beat_markers', 'global_grade'}
     with LOCK:
         MANAGER.check(data)
         previous = PROJECT
@@ -807,6 +810,11 @@ def apply_edit(data):
                 validate_text(t)
     elif a == 'delete_text':
         t=find(PROJECT['texts'],data.get('text_id')); PROJECT['texts'].remove(t)
+    elif a == 'global_grade':
+        changes = data.get('changes')
+        if not isinstance(changes, dict):
+            raise ValueError('需要全片調色數值')
+        PROJECT['global_grade'] = master_grade.validate(PROJECT.get('global_grade', {}) | changes)
     elif a == 'beat_markers':
         PROJECT['beat_markers'] = validate_beat_markers(data.get('times'))
     elif a == 'lut_source':
@@ -925,6 +933,7 @@ def render(p, output, options=None, _force_cpu=False):
                 cmd+=['-i',str(sound)]
         w,h,f=p['width'],p['height'],p['fps']
         graph=[f'color=c=black:s={w}x{h}:r={f}:d={total}[base]',f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silence]']
+        staged_luts = {}
         current='base'; audios=['[silence]']
         for i,c in enumerate(clips):
             m=media[c['media_id']]; start=c['start']; source_length=c['out']-c['in']; length=clip_duration(c); speed=c['speed']
@@ -932,11 +941,8 @@ def render(p, output, options=None, _force_cpu=False):
                 rotate={0:'',90:'transpose=clock,',180:'hflip,vflip,',270:'transpose=cclock,'}[c['rotation']]
                 lut_path = c.get('lut_path', '')
                 strength = num(c.get('lut_intensity', 1), 0, 1, 'LUT 強度')
-                lut_file = f'lut{i}.cube'
                 if lut_path and strength > 0:
-                    cube = load_cube(lut_path)
-                    write_cube(cube, Path(tmpdir.name) / lut_file)
-                    lut_filter = ffmpeg_domain_filter(cube) + f'lut3d=file={lut_file}:interp=trilinear'
+                    lut_filter = stage_export_lut(lut_path, Path(tmpdir.name), staged_luts)
                 timing = (f"trim=end_frame=1,loop=loop={int(length*f)+2}:size=1:start=0,setpts=N/({f}*TB),trim=duration={length:.10g}," if c['playback_mode']=='freeze' else ('reverse,setpts=PTS-STARTPTS,' if c['playback_mode']=='reverse' else ''))
                 retime=f"setpts='({curve_pts_expr(c['speed_curve'])})/TB'" if c.get('speed_curve') else f'setpts=(PTS-STARTPTS)/{1 if c["playback_mode"]=="freeze" else speed:.10g}'
                 scaler = (f'format=yuv420p,hwupload_cuda,scale_cuda={w}:{h}:force_original_aspect_ratio=decrease,hwdownload,format=yuv420p'
@@ -983,6 +989,8 @@ def render(p, output, options=None, _force_cpu=False):
                 input_length=length if i in curve_audio_inputs else source_length
                 graph.append(f'[{audio_index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={input_length},asetpts=PTS-STARTPTS,{audio_time}atrim=duration={length}{audio_processing}{audio_fades},volume={c.get("volume",1)},adelay={delay}|{delay}[a{i}]')
                 audios.append(f'[a{i}]')
+        current = master_grade.filter_nodes(p.get('global_grade', {}), graph, current,
+                                            tmpdir.name, stage_export_lut, staged_luts)
         visible_texts=[t for t in p['texts'] if not t.get('binding_hidden')]
         staged_fonts = {}
         for i,t in enumerate(visible_texts):
@@ -1198,7 +1206,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True})
+            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'independent_preview':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})
@@ -1316,6 +1324,16 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/bundled-sound/'):
             try: return self.send_file(sound_path(path.rsplit('/',1)[1]), ranges=True)
             except (ValueError, OSError) as e: return self.respond(404,{'error':str(e)})
+        if path=='/api/master-lut':
+            with LOCK:
+                lut_path = PROJECT.get('global_grade', {}).get('lut_path', '')
+                query = parse_qs(parsed_url.query, keep_blank_values=True)
+                if query and (query.get('project') != [MANAGER.current_id] or query.get('path') != [lut_path]):
+                    return self.respond(409, {'error':'預覽的專案或 LUT 已變更'})
+            try:
+                return self.respond(200, load_cube(lut_path))
+            except (ValueError, OSError) as error:
+                return self.respond(400, {'error':str(error)})
         if path=='/api/luts': return self.respond(200,preset_list())
         if path.startswith('/api/lut/'):
             try:

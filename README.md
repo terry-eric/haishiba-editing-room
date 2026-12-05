@@ -18,9 +18,15 @@ python -m venv .venv
 
 在剪輯室開啟「專案選單 → 剪輯指南」查看操作或下載 skill。也可以直接[下載 ZIP](https://github.com/terry-eric/haishiba-editing-room/raw/refs/heads/main/frontend/ride-editor-skill.zip)。解壓後請 Codex 讀取 `ride-editor/SKILL.md`，並開啟自己的本機專案。
 
-分享包含剪輯流程、調色指南和[字幕樣式預設](skills/ride-editor/assets/subtitle-white-shadow.json)。可只對歌詞套用白字雙層黑影，沿用標題樣式。字型依本機安裝；獨立預覽和全片 RGB 曲線依剪輯室版本提供。可從 [skill 原始檔](skills/ride-editor/SKILL.md) 查看完整說明。
+分享包含剪輯流程、調色指南和[字幕樣式預設](skills/ride-editor/assets/subtitle-white-shadow.json)。可只對歌詞套用白字雙層黑影，沿用標題樣式。字型依本機安裝。可從 [skill 原始檔](skills/ride-editor/SKILL.md) 查看完整說明。
 
 更新指南和樣式後，維護者可在裝有 Python Markdown 的環境執行 `python skills/ride-editor/scripts/build_guide.py` 重建網頁與下載包。
+
+## 獨立預覽與全片 RGB 曲線
+
+在時間軸預覽上方按「獨立預覽」，可放大播放器並保留播放位置。右側選 **L、R、G 或 B**，點曲線加點，拖曳可調整暗部、中間調與亮部，放開後會儲存至目前專案。選取中間點可刪除，通道旁的 ↺ 可重設目前通道。拖曳播放位置即可比較其他鏡頭，按「回剪輯室」繼續剪輯。
+
+曲線套用於整支影片，既有片段調色會保留。預覽及匯出均先調色再疊加字幕。「預覽畫面」浮水印僅在播放器顯示。即時影像調色需要瀏覽器提供 WebGL；可以直接從原色開始拉曲線，安裝 LUT 為選用功能。
 
 ## 剪輯流程
 

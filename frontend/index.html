@@ -14,8 +14,27 @@
   <link rel="stylesheet" href="/workspace-control.css">
   <link rel="stylesheet" href="/transition-bank.css">
 <link rel="stylesheet" href="/footage-events.css">
+  <link rel="stylesheet" href="/review-view.css">
 </head>
 <body>
+  <main id="review-view" hidden>
+    <section id="review-player" aria-label="獨立預覽"><input id="review-seek" type="range" aria-label="播放位置" min="0" step="0.033333333"></section>
+    <aside id="review-sidebar"><button type="button" id="review-return">← 回剪輯室</button>
+      <h2>全片調色</h2>
+      <fieldset id="review-fields">
+        <section class="tone-curves" aria-label="RGB 曲線">
+          <div class="curve-title"><strong>RGB 曲線</strong><button type="button" class="curve-reset" title="重設目前通道" aria-label="重設目前通道">↺</button></div>
+          <div class="channel-buttons"><button type="button" data-channel="L" title="亮度" aria-label="L 亮度">L</button><button type="button" data-channel="R" title="紅色" aria-label="R 紅色">R</button><button type="button" data-channel="G" title="綠色" aria-label="G 綠色">G</button><button type="button" data-channel="B" title="藍色" aria-label="B 藍色">B</button></div>
+          <canvas tabindex="0" aria-label="RGB 曲線圖，點一下新增控制點，可拖曳或用方向鍵微調" aria-describedby="curve-help"></canvas>
+          <div class="curve-foot"><span class="curve-value"></span><button class="curve-delete" type="button">刪除點</button></div>
+          <p id="curve-help">左側是暗部，右側是亮部。點線加點，上下拖曳調整。</p>
+        </section>
+        <details class="legacy-picker"><summary>色相與染色</summary><div class="master-picker"><button type="button" id="master-pad" aria-label="色彩方塊：左右調彩度，上下調明度"><span id="master-cursor"></span></button><div id="master-readout"></div></div><label>色相<input name="hue" type="range" min="0" max="360" step="1"><output></output></label></details><label>濾鏡 / LUT<select id="review-filter"></select></label><label>亮度<input type="range" name="brightness" min="-1" max="1" step="0.01"><output></output></label><label>對比<input type="range" name="contrast" min="0" max="3" step="0.01"><output></output></label><label>飽和度<input type="range" name="saturation" min="0" max="3" step="0.01"><output></output></label><label>濾鏡強度<input type="range" name="lut_intensity" min="0" max="1" step="0.01"><output></output></label><button type="button" class="button subtle" id="master-reset">重設全片調色</button></fieldset>
+      <p id="review-render-status" role="status" hidden></p>
+      <p id="review-status" role="status"></p>
+    </aside>
+  </main>
+
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◈</span><span>剪輯室</span></div>
     <div class="project-heading"><input id="project-name" aria-label="專案名稱" value="未命名專案"><span id="save-state" class="save-state">本機專案</span></div>
@@ -50,8 +69,8 @@
         <div class="library-note"><span>◉</span><p>素材留在你的電腦。<br>輸入本機路徑即可匯入。</p></div>
       </aside>
       <section id="shared-preview" class="panel preview-panel">
-        <div class="section-bar"><span class="section-title">預覽</span><span id="preview-meta" class="muted">—</span></div>
-        <div class="preview-wrap"><div id="preview-stage" class="preview-stage"><video id="preview-video" playsinline></video><img id="preview-image" alt=""><canvas id="preview-lut" aria-label="LUT 預覽"></canvas><div id="preview-text" class="preview-text"></div><div id="preview-empty" class="preview-empty"><div class="empty-play">▶</div><strong>畫面會在這裡出現</strong><span>匯入素材並加入時間軸，開始你的故事。</span></div></div></div>
+        <div class="section-bar"><span class="section-title">預覽</span><button id="review-open" type="button" class="button subtle">獨立預覽</button><span id="preview-meta" class="muted">—</span></div>
+        <div class="preview-wrap"><div id="preview-stage" class="preview-stage"><video id="preview-video" playsinline></video><img id="preview-image" alt=""><canvas id="preview-lut" aria-label="LUT 預覽"></canvas><div id="preview-text" class="preview-text"></div><span id="preview-watermark" class="preview-watermark" hidden>預覽畫面</span><div id="preview-empty" class="preview-empty"><div class="empty-play">▶</div><strong>畫面會在這裡出現</strong><span>匯入素材並加入時間軸，開始你的故事。</span></div></div></div>
         <div class="transport"><span id="time-display" class="time-display">00:00.0 <em>/</em> 00:00.0</span><div class="transport-controls"><button id="go-start" class="transport-button" title="回到開頭" aria-label="回到開頭">|◀</button><button id="play" class="play-button" title="播放" aria-label="播放">▶</button><button id="go-end" class="transport-button" title="移至結尾" aria-label="移至結尾">▶|</button></div><span id="project-format" class="muted">直式 · 30 FPS</span></div>
         <div class="preview-note">重疊音訊可同時預覽；降噪與音量標準化於匯出時處理，倒放與定格音訊預覽靜音。</div>
         <label class="preview-audio-solo" for="preview-audio-solo">預覽獨聽
@@ -188,6 +207,8 @@
     </div>
   </dialog>
   <audio id="preview-audio" preload="metadata"></audio>
+  <script src="/tone-curves.js"></script>
+  <script src="/review-view.js"></script>
   <script src="/lut-preview.js"></script>
   <script src="/audio-features.js"></script>
   <script src="/curve-editor.js"></script>

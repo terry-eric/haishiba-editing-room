@@ -16,8 +16,8 @@ description: 使用本機 Ride Editor 挑選素材、剪輯時間軸、處理同
 1. 沿用已開啟的剪輯室與目標專案。服務未啟動時，用該安裝隨附的啟動程式。本機統一版預設網址為 `http://127.0.0.1:17865/`。用剪輯室工具或 `GET /api/project` 核對專案名稱、`_project_id` 和 `_revision`。
 2. 挑片可用安裝內的 `sample_footage.sample_footage(path, times)` 批次取樣，時間從來源檔起點算。用小圖篩候選後，回到原片尺寸與播放速度複核。該模組未安裝時，可直接在素材工作區看原片。
 3. 使用現有剪輯室工具修改時間軸。公開版可在儲存庫目錄執行 `python ride_cli.py batch plan.json`，計畫包含 `project_id`、`revision`、`operations`。版本衝突或部分完成時，重新讀取現況，只補尚未套用的操作。
-4. 先核對版本是否提供全片調色。在支援的版本中送出 `global_grade` 動作，`changes` 只填此次修改的欄位。修改 `curves` 前先合併現有通道，服務接收的是整個曲線物件。控制點座標介於 0 和 1，各通道包含輸入 0 與 1 的兩端。用 `GET /api/luts` 取得當前安裝可用的 LUT 路徑。
-5. 基本版直接使用時間軸播放器看稿，從「匯出影片」輸出。提供獨立預覽的版本可用該服務的 `/?view=preview&preview=秒數&project=專案ID` 開啟獨立大畫面。試調用即時預覽；定稿或使用者明確要求輸出時，再依指定格式匯出。若需要完整 H.264 NVENC MP4 且安裝目錄有該腳本、硬體亦支援，可用 `python export_current.py PORT PROJECT_ID REVISION OUTPUT.mp4 --bitrate-kbps BITRATE`。其他編碼使用剪輯室的匯出選單。
+4. 調整全片時送出 `global_grade` 動作，`changes` 只填此次修改的欄位。修改 `curves` 前先合併現有通道，服務接收的是整個曲線物件。控制點座標介於 0 和 1，各通道包含輸入 0 與 1 的兩端。用 `GET /api/luts` 取得當前安裝可用的 LUT 路徑。
+5. 從時間軸播放器開啟獨立預覽，或用該服務的 `/?view=preview&preview=秒數&project=專案ID` 開啟獨立大畫面。試調用即時預覽；定稿或使用者明確要求輸出時，再依指定格式匯出。若需要完整 H.264 NVENC MP4 且安裝目錄有該腳本、硬體亦支援，可用 `python export_current.py PORT PROJECT_ID REVISION OUTPUT.mp4 --bitrate-kbps BITRATE`。其他編碼使用剪輯室的匯出選單。
 6. 核對實際交付版本的畫質、歌詞進出點、字幕陰影與片尾。回報實際檢查範圍，並指出成片或可操作的預覽位置。
 
 ## 如何使用這個 skill

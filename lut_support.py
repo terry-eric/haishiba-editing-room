@@ -1,5 +1,6 @@
 """Local 3D .cube LUT validation and built-in preset discovery."""
 from pathlib import Path
+from functools import lru_cache
 import math
 
 from public_luts import public_presets
@@ -128,3 +129,32 @@ def ffmpeg_domain_filter(cube):
     for channel, minimum, maximum in zip('rgb', lo, hi):
         expr.append(f"{channel}='clip((val/maxval-({minimum:.9g}))/({maximum-minimum:.9g})*maxval,0,maxval)'")
     return 'lutrgb=' + ':'.join(expr) + ','
+
+
+
+@lru_cache(maxsize=128)
+def _validate_version(path, version):
+    # Keep only validation success in memory, never the large list of RGB values.
+    load_cube(path)
+
+
+def validate_cube_file(path):
+    source = Path(path).expanduser()
+    if not source.is_absolute() or source.suffix.lower() != '.cube':
+        raise ValueError('LUT 必須是完整路徑的 .cube 檔案')
+    try:
+        source = source.resolve(strict=True)
+        st = source.stat()
+    except OSError as error:
+        raise ValueError('無法讀取 LUT 檔案') from error
+    _validate_version(str(source), (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+
+
+def stage_export_lut(path, directory, prepared):
+    # Each export owns its temporary directory and one snapshot per LUT.
+    if path not in prepared:
+        cube = load_cube(path)
+        filename = f'lut{len(prepared)}.cube'
+        write_cube(cube, directory / filename)
+        prepared[path] = ffmpeg_domain_filter(cube) + f'lut3d=file={filename}:interp=trilinear'
+    return prepared[path]
