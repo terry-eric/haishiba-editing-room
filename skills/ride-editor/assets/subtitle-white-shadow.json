@@ -1,0 +1,13 @@
+{
+  "font_id": "bundled_lxgw_wenkai_tc",
+  "color": "#ffffff",
+  "outline_width": 0,
+  "box_opacity": 0,
+  "shadow_enabled": true,
+  "shadow_color": "#000000",
+  "shadow_opacity": 0.9,
+  "shadow_blur": 3,
+  "shadow_offset_x": 2,
+  "shadow_offset_y": 2,
+  "shadow_layers": 2
+}

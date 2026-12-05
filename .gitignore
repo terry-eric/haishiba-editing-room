@@ -54,6 +54,7 @@ __pycache__/
 *.webp
 *.gif
 *.zip
+!/frontend/ride-editor-skill.zip
 *.7z
 *.tar
 *.gz

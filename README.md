@@ -14,6 +14,14 @@ python -m venv .venv
 
 瀏覽器會開啟 `http://127.0.0.1:17865/`。匯入自己的本機素材即可開始。預設啟用 CLI 工具連線；若要使用 MCP，在同一個 Python 環境安裝 `mcp-requirements.txt` 後，從畫面上的「工具連線」選擇 MCP。
 
+## Codex 剪輯 skill
+
+在剪輯室開啟「專案選單 → 剪輯指南」查看操作或下載 skill。也可以直接[下載 ZIP](https://github.com/terry-eric/haishiba-editing-room/raw/refs/heads/main/frontend/ride-editor-skill.zip)。解壓後請 Codex 讀取 `ride-editor/SKILL.md`，並開啟自己的本機專案。
+
+分享包含剪輯流程、調色指南和[字幕樣式預設](skills/ride-editor/assets/subtitle-white-shadow.json)。可只對歌詞套用白字雙層黑影，沿用標題樣式。字型依本機安裝；獨立預覽和全片 RGB 曲線依剪輯室版本提供。可從 [skill 原始檔](skills/ride-editor/SKILL.md) 查看完整說明。
+
+更新指南和樣式後，維護者可在裝有 Python Markdown 的環境執行 `python skills/ride-editor/scripts/build_guide.py` 重建網頁與下載包。
+
 ## 剪輯流程
 
 | 階段 | 用途 |
