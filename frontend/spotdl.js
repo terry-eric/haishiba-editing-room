@@ -7,6 +7,14 @@
     const list = byId('spotdl-list');
     const submit = byId('spotdl-submit');
     const input = byId('spotdl-url');
+    const searchForm = byId('spotdl-search-form');
+    searchForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const query = byId('spotdl-search').value.trim();
+      if (!query) return;
+      const url = new URL('/search/' + encodeURIComponent(query), 'https://open.spotify.com');
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    });
     let busy = false;
     let canDownload = false;
 

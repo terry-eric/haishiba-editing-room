@@ -151,6 +151,35 @@ def _validate_filename(path: Path) -> None:
         raise ValueError('檔名不可使用 Windows 保留名稱，或以空白、句點結尾')
 
 
+def validate_output_rotation(value):
+    """Clockwise angles are positive; counterclockwise ones are negative."""
+    if type(value) is not int or not -180 <= value <= 180:
+        raise ValueError('全片旋轉角度須為 -180° 至 180° 的整數')
+    return value
+
+
+def rotated_frame_size(width, height, angle):
+    """Return the even-sized bounds that contain the full rotated frame."""
+    turn = abs(angle)
+    if turn in (0, 180):
+        return width, height
+    if turn == 90:
+        return height, width
+    radians = math.radians(turn)
+    cosine, sine = abs(math.cos(radians)), math.sin(radians)
+    rotated_width = 2 * math.ceil((width * cosine + height * sine) / 2)
+    rotated_height = 2 * math.ceil((height * cosine + width * sine) / 2)
+    return rotated_width, rotated_height
+
+
+def project_output_size(project):
+    width, height = rotated_frame_size(project['width'], project['height'], project.get('output_rotation', 0))
+    limit = max(width, height)
+    if limit <= 3840:
+        return width, height
+    return max(64, 2 * math.floor(width * 1920 / limit)), max(64, 2 * math.floor(height * 1920 / limit))
+
+
 def export_size(request: dict, width: int, height: int) -> tuple[int, int]:
     """Validate optional export-only dimensions, preserving project settings."""
     w, h = request.get('output_width'), request.get('output_height')

@@ -7,6 +7,18 @@ body.review-mode > :not(#review-view):not(#toast):not(dialog) { display:none!imp
 #review-player .section-bar,#review-player .preview-note,#review-player #project-format { display:none; }
 #review-player .preview-wrap { min-height:0; min-width:0; flex:1; padding:0; background:transparent; container-type:size; }
 #review-player #preview-stage { height:min(100cqh,calc(100cqw / var(--film-ratio))); width:min(100cqw,calc(100cqh * var(--film-ratio))); max-width:none; max-height:none; border-radius:0; }
+.review-output-direction { margin:10px 0; padding:6px 8px; border:1px solid #4c564f; border-radius:5px; font-size:13px; }
+.review-angle { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; }
+.review-angle input[type=number] { width:4.5em; }
+.review-angle-presets { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.review-angle-presets button { font:inherit; padding:3px 5px; }
+#review-view.review-output-rotated .preview-wrap { position:relative; overflow:hidden; }
+#review-view.review-output-rotated #preview-stage {
+  position:absolute; left:50%; top:50%;
+  width:var(--output-source-width);
+  height:var(--output-source-height);
+  transform:translate(-50%,-50%) rotate(var(--output-angle));
+}
 #review-player .transport { height:46px; flex:none; display:flex; gap:12px; justify-content:space-between; padding:0; }
 #review-view input[type=range] { width:100%; min-width:0; padding:0; accent-color:#b8cd9e; }
 #review-sidebar { background:#1a1d1e; border-left:1px solid #353a37; overflow:auto; padding:clamp(12px,2vw,24px); }

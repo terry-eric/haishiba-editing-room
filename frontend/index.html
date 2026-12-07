@@ -14,12 +14,24 @@
   <link rel="stylesheet" href="/workspace-control.css">
   <link rel="stylesheet" href="/transition-bank.css">
 <link rel="stylesheet" href="/footage-events.css">
-  <link rel="stylesheet" href="/review-view.css">
+  <link rel="stylesheet" href="/review-view.css?output=2">
 </head>
 <body>
   <main id="review-view" hidden>
     <section id="review-player" aria-label="獨立預覽"><input id="review-seek" type="range" aria-label="播放位置" min="0" step="0.033333333"></section>
     <aside id="review-sidebar"><button type="button" id="review-return">← 回剪輯室</button>
+      <fieldset id="review-output-direction" class="review-output-direction" disabled>
+        <legend>全片旋轉</legend>
+        <div class="review-angle">
+          <input id="review-output-rotation" type="range" min="-180" max="180" value="0" aria-label="旋轉角度，負數左轉，正數右轉">
+          <label><input id="review-output-angle" type="number" min="-180" max="180" step="1" value="0" aria-label="輸入旋轉角度">°</label>
+        </div>
+        <div class="review-angle-presets">
+          <button type="button" data-angle="-90">左轉 90°</button>
+          <button type="button" data-angle="0">歸零</button>
+          <button type="button" data-angle="90">右轉 90°</button>
+        </div>
+      </fieldset>
       <h2>全片調色</h2>
       <fieldset id="review-fields">
         <section class="tone-curves" aria-label="RGB 曲線">
@@ -29,7 +41,7 @@
           <div class="curve-foot"><span class="curve-value"></span><button class="curve-delete" type="button">刪除點</button></div>
           <p id="curve-help">左側是暗部，右側是亮部。點線加點，上下拖曳調整。</p>
         </section>
-        <details class="legacy-picker"><summary>色相與染色</summary><div class="master-picker"><button type="button" id="master-pad" aria-label="色彩方塊：左右調彩度，上下調明度"><span id="master-cursor"></span></button><div id="master-readout"></div></div><label>色相<input name="hue" type="range" min="0" max="360" step="1"><output></output></label></details><label>濾鏡 / LUT<select id="review-filter"></select></label><label>亮度<input type="range" name="brightness" min="-1" max="1" step="0.01"><output></output></label><label>對比<input type="range" name="contrast" min="0" max="3" step="0.01"><output></output></label><label>飽和度<input type="range" name="saturation" min="0" max="3" step="0.01"><output></output></label><label>濾鏡強度<input type="range" name="lut_intensity" min="0" max="1" step="0.01"><output></output></label><button type="button" class="button subtle" id="master-reset">重設全片調色</button></fieldset>
+        <details class="legacy-picker"><summary>色相與染色</summary><div class="master-picker"><button type="button" id="master-pad" aria-label="色彩方塊：左右調彩度，上下調明度"><span id="master-cursor"></span></button><div id="master-readout"></div></div><label>色相<input name="hue" type="range" min="0" max="360" step="1"><output></output></label></details><label>濾鏡 / LUT<select id="review-filter"></select></label><label>LUT 強度<input type="range" name="lut_intensity" min="0" max="1" step="0.01"><output></output></label><label>亮度<input type="range" name="brightness" min="-1" max="1" step="0.01"><output></output></label><label>對比<input type="range" name="contrast" min="0" max="3" step="0.01"><output></output></label><label>飽和度<input type="range" name="saturation" min="0" max="3" step="0.01"><output></output></label><button type="button" class="button subtle" id="master-reset">重設全片調色</button></fieldset>
       <p id="review-render-status" role="status" hidden></p>
       <p id="review-status" role="status"></p>
     </aside>
@@ -197,6 +209,11 @@
     <div class="dialog-card">
       <div class="dialog-top"><h2 id="spotdl-title">音樂與歌詞</h2><button id="spotdl-close" class="close" type="button" aria-label="關閉">×</button></div>
       <p class="field-hint">可匯入已下載的歌曲，或貼 Spotify 單曲連結。加入時間軸會從目前播放頭開始。</p>
+      <form id="spotdl-search-form">
+        <label for="spotdl-search">歌名或歌手</label>
+        <input id="spotdl-search" type="search" maxlength="180" autocomplete="off" required>
+        <div class="dialog-actions"><button class="button subtle" type="submit">到 Spotify 搜尋</button></div>
+      </form>
       <form id="spotdl-form">
         <label for="spotdl-url">Spotify 歌曲連結</label>
         <input id="spotdl-url" type="url" placeholder="https://open.spotify.com/track/…" autocomplete="off" required disabled>
@@ -208,7 +225,7 @@
   </dialog>
   <audio id="preview-audio" preload="metadata"></audio>
   <script src="/tone-curves.js"></script>
-  <script src="/review-view.js"></script>
+  <script src="/review-view.js?output=2"></script>
   <script src="/lut-preview.js"></script>
   <script src="/audio-features.js"></script>
   <script src="/curve-editor.js"></script>
@@ -217,15 +234,15 @@
   <script src="/beat-markers.js"></script>
   <script src="/local-asr-ui.js"></script>
   <script src="/public-assets.js"></script>
-  <script src="/spotdl.js"></script>
+  <script src="/spotdl.js?search=1"></script>
   <script src="/footage-events.js"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?output=2"></script>
   <script src="/project-luts.js"></script>
   <script src="/bundled-assets.js"></script>
   <script src="/transition-presets.js"></script>
   <script src="/transition-bank.js"></script>
   <script src="/ride-templates.js"></script>
-  <script src="/export-options.js"></script>
+  <script src="/export-options.js?output=2"></script>
   <script src="/workspace-control.js"></script>
 </body>
 </html>

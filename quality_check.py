@@ -20,7 +20,7 @@ from pathlib import Path
 import av
 import numpy as np
 
-from export_options import assert_local_path
+from export_options import assert_local_path, project_output_size
 from speed_curve import duration as curve_duration
 from subtitle_binding import subtitle_boundary_warnings
 
@@ -339,7 +339,7 @@ def _render_proxy(snapshot_path, output_path):
             raw = Path(clip['lut_path'])
             assert_local_path(raw)
             assert_local_path(raw.resolve())
-    w, h = int(project['width']), int(project['height'])
+    w, h = project_output_size(project)
     ratio = min(320 / max(w, h), 1.0)
     sw = max(64, int(w * ratio / 2) * 2)
     sh = max(64, int(h * ratio / 2) * 2)

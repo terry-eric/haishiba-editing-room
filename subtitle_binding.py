@@ -217,13 +217,17 @@ def subtitle_boundary_warnings(project, max_warnings=500):
     """Flag unbound cues continuing from one source into a different shot.
 
     This heuristic checks timing and media identity, not visual similarity.
-    It skips audio and treats split clips of the same source as related.
+    Audio-bound captions follow the audio, and split clips of the same source are related.
     """
     media = {item['id']: item for item in project.get('media', [])}
     clips = sorted((c for c in project.get('clips', [])
                     if media.get(c.get('media_id'), {}).get('type') in ('video', 'image')),
                    key=lambda c: (float(c['start']), int(c.get('track', 0))))
-    captions = sorted((t for t in project.get('texts', []) if not t.get('binding_hidden')),
+    audio_clips = {c['id'] for c in project.get('clips', [])
+                   if media.get(c.get('media_id'), {}).get('type') == 'audio'}
+    captions = sorted((t for t in project.get('texts', [])
+                       if not t.get('binding_hidden')
+                       and (t.get('binding') or {}).get('clip_id') not in audio_clips),
                       key=lambda t: float(t['start']))
     starts = [float(c['start']) for c in clips]
     active = []

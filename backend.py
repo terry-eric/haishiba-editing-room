@@ -48,7 +48,8 @@ from review_checkpoints import create_checkpoint, list_checkpoints, read_checkpo
 from lut_sources import update_lut_source, validate_lut_sources
 from export_options import (capabilities as export_capabilities, resolve_export,
                             output_args as export_output_args, default_export_directory,
-                            default_export_filename, pick_export_directory, assert_local_path)
+                            default_export_filename, pick_export_directory, assert_local_path,
+                            project_output_size, rotated_frame_size, validate_output_rotation)
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data'
@@ -572,6 +573,8 @@ def validate_imported_project(project, *, rename_import=True):
     p = copy.deepcopy(project)
     if 'global_grade' in p:
         p['global_grade'] = master_grade.validate(p['global_grade'])
+    if 'output_rotation' in p:
+        p['output_rotation'] = validate_output_rotation(p['output_rotation'])
     p['beat_markers'] = validate_beat_markers(p.get('beat_markers', []))
     name = p.get('name')
     if not isinstance(name,str) or not name.strip() or len(name)>100:
@@ -829,6 +832,8 @@ def apply_edit(data):
             if k in data:
                 v=int(num(data[k], 64, 3840, k)); PROJECT[k]=v-v%2
         if 'fps' in data: PROJECT['fps']=int(num(data['fps'], 1, 60, '影格率'))
+        if 'output_rotation' in data:
+            PROJECT['output_rotation'] = validate_output_rotation(data['output_rotation'])
     elif a == 'clear': PROJECT['clips']=[]; PROJECT['texts']=[]; PROJECT['beat_markers']=[]
     else: raise ValueError('不支援的操作')
 
@@ -896,7 +901,7 @@ def render(p, output, options=None, _force_cpu=False):
     try:
         ffmpeg=ffmpeg_path(); total=duration(p)
         if total<=0: raise ValueError('時間軸沒有內容')
-        options=options or resolve_export(str(output), {}, total, ffmpeg, p['width'], p['height'])
+        options=options or resolve_export(str(output), {}, total, ffmpeg, *project_output_size(p))
         tmpdir=tempfile.TemporaryDirectory(prefix='ride-editor-')
         # Render in a private directory on the destination volume, then link the
         # completed file into place. This preserves the no-overwrite guarantee,
@@ -1015,6 +1020,16 @@ def render(p, output, options=None, _force_cpu=False):
                 graph.append(f'[{current}][shadow_src{i}]overlay=x=\'{xexpr}\':y=\'{yexpr}\':eof_action=repeat:repeatlast=1:enable=\'between(t,{t["start"]},{end})\'[shadow_out{i}]')
                 current=f'shadow_out{i}'
             graph.append(f'[{current}]drawtext=fontfile={fontname}:textfile={filename}:expansion=none:fontcolor={color}:fontsize={t["size"]}:x=(w-text_w)*{t["x"]}:y=(h-text_h)*{t["y"]}:borderw={t["outline_width"]}:bordercolor={outline}@0.65:box=1:boxcolor={box}@{t["box_opacity"]}:boxborderw=6:enable=\'between(t,{t["start"]},{end})\'[text{i}]'); current=f'text{i}'
+        angle = p.get('output_rotation', 0)
+        if angle:
+            w, h = rotated_frame_size(w, h, angle)
+            right_angles = {90: 'transpose=clock', -90: 'transpose=cclock',
+                            180: 'hflip,vflip', -180: 'hflip,vflip'}
+            rotate = right_angles.get(angle)
+            if rotate is None:
+                rotate = f'rotate={math.radians(angle):.14g}:ow={w}:oh={h}:fillcolor=black'
+            graph.append(f'[{current}]{rotate},setsar=1[export_rotated]')
+            current = 'export_rotated'
         output_width=options.get('output_width',w); output_height=options.get('output_height',h)
         if (output_width,output_height)!=(w,h):
             if options.get('output_fit','contain') == 'cover':
@@ -1080,7 +1095,7 @@ def start_export(path, request=None):
         if EXPORT['status']=='running': raise ValueError('已有匯出進行中')
         p=view()
         if not p['clips'] and not p['texts']: raise ValueError('時間軸沒有內容')
-        options=resolve_export(path, request, duration(p), ffmpeg_path(), p['width'], p['height'])
+        options=resolve_export(path, request, duration(p), ffmpeg_path(), *project_output_size(p))
         options['check_actual_audio']=True
         target=Path(options['path'])
         EXPORT.clear(); EXPORT.update(status='running',phase='rendering',progress=0,path=str(target),
@@ -1206,7 +1221,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'independent_preview':True})
+            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})

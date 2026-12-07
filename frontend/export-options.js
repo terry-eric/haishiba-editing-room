@@ -16,8 +16,21 @@
   const lastDirectory = () => { try { return localStorage.getItem('editor-export-directory') || ''; } catch (_) { return ''; } };
   for (const [value, label] of formats) format.add(new Option(label, value));
   const even = x => Math.max(64, Math.round(x / 2) * 2);
+  function projectDimensions() {
+    const w = Number(project?.width) || 720, h = Number(project?.height) || 1280;
+    const angle = Math.abs(project?.output_rotation || 0);
+    if (angle === 0 || angle === 180) return [w,h];
+    if (angle === 90) return [h,w];
+    const radians = angle * Math.PI / 180;
+    const sine = Math.sin(radians), cosine = Math.abs(Math.cos(radians));
+    const rw = 2 * Math.ceil((w * cosine + h * sine) / 2);
+    const rh = 2 * Math.ceil((h * cosine + w * sine) / 2);
+    const limit = Math.max(rw,rh);
+    if (limit <= 3840) return [rw,rh];
+    return [rw,rh].map(size => Math.max(64, 2 * Math.floor(size * 1920 / limit)));
+  }
   function dimensionsForAspect() {
-    if (!aspect.value || aspect.value === 'project') return [Number(project?.width) || 720, Number(project?.height) || 1280];
+    if (!aspect.value || aspect.value === 'project') return projectDimensions();
     const [w,h] = aspect.value.split(':').map(Number);
     return [w,h];
   }
@@ -27,7 +40,7 @@
     return [Math.min(3840,even(w * factor)), Math.min(3840,even(h * factor))];
   }
   function fillResolutions(preserve = false) {
-    const w = Number(project?.width)||720, h = Number(project?.height)||1280;
+    const [w,h] = projectDimensions();
     const previous = preserve ? resolution.value : 'project';
     resolution.replaceChildren();
     const projectSize = aspect.value === 'project' ? [w,h] : sizeFor(Math.min(w,h));
@@ -42,8 +55,11 @@
   }
   function updateResolutionNote() {
     const option = resolution.selectedOptions[0];
-    const bigger = option && (Number(option.dataset.width) > Number(project?.width) || Number(option.dataset.height) > Number(project?.height));
-    const ratio = aspect.value === 'project' ? '跟隨專案' : aspect.value;
+    const [w,h] = projectDimensions();
+    const bigger = option && (Number(option.dataset.width) > w || Number(option.dataset.height) > h);
+    const ratio = aspect.value === 'project'
+      ? (project?.output_rotation ? '跟隨專案（全片旋轉 ' + project.output_rotation + '°）' : '跟隨專案')
+      : aspect.value;
     $('export-resolution-note').textContent = `比例 ${ratio}；720p／1080p／2160 級以短邊計算，最長邊不超過 3840 像素。影格率 ${project?.fps || 30} FPS。${bigger ? '放大解析度不會增加原素材細節。' : ''}`;
   }
   function fillCodecs(preferDefault = false) {

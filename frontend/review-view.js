@@ -21,6 +21,69 @@ window.createReviewView = function (api) {
   document.body.classList.add('review-mode');
   review.hidden = false;
   byId('review-return').onclick = () => { location.assign(viewUrl('edit')); };
+  const rotationControls = byId('review-output-direction');
+  const rotation = byId('review-output-rotation');
+  const angleEntry = byId('review-output-angle');
+  let savingRotation = false, rotationDraft = null, lastFrame = '';
+  const matchesProject = project => !params.has('project') || params.get('project') === project?._project_id;
+  function showRotation(project) {
+    const supported = api.canRotate();
+    rotationControls.disabled = !supported || !project || !matchesProject(project) || savingRotation;
+    const angle = supported ? rotationDraft ?? project?.output_rotation ?? 0 : 0;
+    if (Number(rotation.value) !== angle) rotation.value = angle;
+    if ((document.activeElement !== angleEntry || savingRotation) && Number(angleEntry.value) !== angle) {
+      angleEntry.value = angle;
+    }
+    if (!project) return;
+    const key = [project.width, project.height, angle].join('/');
+    if (lastFrame === key) return;
+    lastFrame = key;
+    review.classList.toggle('review-output-rotated', angle !== 0);
+    if (!angle) return;
+    const radians = Math.abs(angle) * Math.PI / 180;
+    const cosine = Math.abs(Math.cos(radians)), sine = Math.sin(radians);
+    const ratio = project.width / project.height;
+    const horizontal = cosine + sine / ratio, vertical = sine + cosine / ratio;
+    review.style.setProperty('--output-angle', angle + 'deg');
+    review.style.setProperty('--output-source-width', 'min(' + 100 / horizontal + 'cqw,' + 100 / vertical + 'cqh)');
+    review.style.setProperty('--output-source-height', 'min(' + 100 / (horizontal * ratio) + 'cqw,' + 100 / (vertical * ratio) + 'cqh)');
+  }
+  async function saveRotation(angle) {
+    const project = api.project();
+    if (!project || !matchesProject(project) || !api.canRotate() || savingRotation) return;
+    rotationDraft = angle;
+    savingRotation = true;
+    api.pause();
+    api.repaint();
+    try {
+      if (angle !== (project.output_rotation ?? 0)) await api.saveRotation(angle);
+    } finally {
+      rotationDraft = null;
+      savingRotation = false;
+      angleEntry.value = api.project()?.output_rotation ?? 0;
+      api.repaint();
+    }
+  }
+  rotation.oninput = () => {
+    rotationDraft = rotation.valueAsNumber;
+    api.pause();
+    api.repaint();
+  };
+  rotation.onchange = () => saveRotation(rotation.valueAsNumber);
+  rotation.onpointercancel = () => {
+    rotationDraft = null;
+    api.repaint();
+  };
+  angleEntry.onchange = () => {
+    if (!angleEntry.value || !angleEntry.validity.valid) {
+      angleEntry.value = api.project()?.output_rotation ?? 0;
+      return;
+    }
+    return saveRotation(angleEntry.valueAsNumber);
+  };
+  for (const button of rotationControls.querySelectorAll('[data-angle]')) {
+    button.onclick = () => saveRotation(Number(button.dataset.angle));
+  }
   byId('review-player').prepend(byId('shared-preview'));
   const fields=byId('review-fields'), seek=byId('review-seek'), filter=byId('review-filter');
   const pad=byId('master-pad'), cursor=byId('master-cursor'), status=byId('review-status');
@@ -68,6 +131,7 @@ window.createReviewView = function (api) {
     const p=api.project();if(!p)return clip;
     if(owner!==p._project_id){owner=p._project_id;draft=null;status.textContent='';uiKey='';}
     review.style.setProperty('--film-ratio',p.width/p.height);
+    showRotation(p);
     seek.max=api.duration();seek.value=api.time();
     const mismatched=params.has('project') && params.get('project')!==p._project_id;
     fields.disabled=saving||mismatched;
