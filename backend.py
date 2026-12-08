@@ -31,6 +31,7 @@ from motion_tools import dissolve_links, validated_keyframes, keyframe_expr
 from speed_curve import validate_curve, duration as curve_duration, pts_expr as curve_pts_expr, render_curve_audio
 from project_manager import ProjectManager, ProjectConflict
 from project_files import read_document, write_document, pick_document
+import project_workspace
 from media_library import collect_folder, set_screening, screening, media_details, extract_frame, thumbnail_status
 from subtitles import read_srt, write_srt
 import editor_new_features as new_features
@@ -672,6 +673,23 @@ def validate_imported_project(project, *, rename_import=True):
     return p, missing
 
 
+def project_folder(request):
+    action_name = request.get('action')
+    if action_name not in ('configure','save'):
+        raise ValueError('不支援的專案儲存位置操作')
+    if not isinstance(request.get('project_id'),str) or type(request.get('revision')) is not int:
+        raise ValueError('需要目前的專案和版本')
+    with LOCK:
+        MANAGER.check(request)
+        ident, name = MANAGER.current_id, PROJECT['name']
+        if action_name == 'save':
+            snapshot = copy.deepcopy(PROJECT)
+            save()
+    if action_name == 'configure':
+        return project_workspace.configure(DATA,ident,name,request.get('base'))
+    return project_workspace.save_bundle(DATA,ident,snapshot)
+
+
 def project_file(request):
     """Export a snapshot or import a validated, separate local project copy."""
     global PROJECT
@@ -1258,6 +1276,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/projects': result=manage_projects(d)
             elif path=='/api/checkpoints': result=checkpoint_action(d)
             elif path=='/api/project-file': result=project_file(d)
+            elif path=='/api/project-workspace': result=project_folder(d)
             elif path=='/api/pick-project-file':
                 with LOCK:
                     MANAGER.check(d)
@@ -1357,6 +1376,13 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 directory=''
             return self.respond(200,{'directory':directory,'filename':default_export_filename(name)})
+        if path=='/api/project-workspace':
+            with LOCK:
+                ident,name = MANAGER.current_id,PROJECT['name']
+            try:
+                return self.respond(200,dict(project_workspace.location(DATA,ident,name),project_id=ident))
+            except (ValueError,OSError) as exc:
+                return self.respond(400,{'error':str(exc)})
         if path=='/api/project':
             with LOCK: return self.respond(200,view())
         if path=='/api/checkpoints':

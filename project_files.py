@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from export_options import _DIALOG_LOCK, assert_local_path
+from project_workspace import unpack_document
 
 MAX_SIZE = 16 * 1024 * 1024
 
@@ -34,11 +35,11 @@ def read_document(value):
             document = json.load(handle, parse_constant=lambda _value: (_ for _ in ()).throw(ValueError('數值無效')))
     except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError('專案檔案無法讀取或格式錯誤') from exc
-    if not isinstance(document, dict) or document.get('format') != 'local-ride-editor-project' or document.get('version') != 1:
+    if not isinstance(document, dict) or document.get('format') != 'local-ride-editor-project' or document.get('version') not in (1, 2):
         raise ValueError('這不是支援的剪輯室專案檔')
     if not isinstance(document.get('project'), dict):
         raise ValueError('專案內容格式錯誤')
-    return document['project']
+    return unpack_document(document['project'],path.parent) if document['version'] == 2 else document['project']
 
 
 def write_document(value, project):

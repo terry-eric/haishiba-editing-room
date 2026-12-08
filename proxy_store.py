@@ -34,6 +34,7 @@ def compatible_sidecar(path, duration):
             video = next((s for s in container.streams.video
                           if not s.disposition & av.stream.Disposition.attached_pic), None)
             return (video is not None and video.codec_context.name == 'h264' and
+                    0 < max(video.codec_context.width, video.codec_context.height) <= 1280 and
                     container.duration is not None and abs(container.duration / av.time_base - duration) < 2)
     except (OSError, ValueError):
         return False

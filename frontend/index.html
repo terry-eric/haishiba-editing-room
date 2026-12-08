@@ -51,7 +51,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◈</span><span>剪輯室</span></div>
     <div class="project-heading"><input id="project-name" aria-label="專案名稱" value="未命名專案"><span id="save-state" class="save-state">本機專案</span></div>
-    <div class="top-actions"><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
+    <div class="top-actions"><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="project-location-open" class="button subtle">專案儲存位置</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
   </header>
   <nav class="workspace-nav" aria-label="工作區"><button id="workspace-media" type="button" aria-pressed="false">▣ 素材篩選</button><button id="workspace-edit" type="button" class="active" aria-pressed="true">✂ 剪輯</button><button id="workspace-color" type="button" aria-pressed="false">◐ 調色與特效</button><button id="project-luts-open" type="button" aria-haspopup="dialog">本片 LUT</button><button type="button" id="ride-template-open" aria-haspopup="dialog">轉場模板</button><label class="control-picker">工具連線 <select id="control-mode" disabled><option value="cli">CLI</option><option value="mcp">MCP</option></select></label><small id="control-notice" role="status"></small><span id="workspace-notice" role="status"></span>
     <details class="workflow-guide">
@@ -292,6 +292,17 @@
     </form>
   </dialog>
   <dialog id="settings-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">PROJECT</div><h2>專案設定</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>設定影片輸出的畫面尺寸與影格率。</p><div class="field-row"><div><label for="settings-width">寬度（像素）</label><input id="settings-width" type="number" min="64" max="3840" step="2"></div><div><label for="settings-height">高度（像素）</label><input id="settings-height" type="number" min="64" max="3840" step="2"></div></div><label class="settings-fps-label" for="settings-fps">影格率（FPS）</label><input id="settings-fps" type="number" min="1" max="60" step="1"><div class="preview-preference"><label for="settings-proxy-gpu"><input type="checkbox" id="settings-proxy-gpu"><span>新建預覽代理時優先使用 GPU</span></label><p class="field-hint">只影響新建代理，已存在的代理仍會沿用。GPU 不一定比較快；不支援時會改用 CPU。這項偏好儲存在此瀏覽器。</p></div><p id="settings-error" class="error" aria-live="polite"></p><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="settings-submit" class="button primary" value="default">儲存設定</button></div></form></dialog>
+  <dialog id="project-location-dialog" aria-labelledby="project-location-heading">
+    <form method="dialog" class="dialog-card">
+      <div class="dialog-top"><h2 id="project-location-heading">專案儲存位置</h2><button class="close" value="cancel" aria-label="關閉">×</button></div>
+      <p>各專案預設放在桌面的「灰柴剪輯室」。按「儲存專案」時會建立同名子資料夾，保存專案檔和時間軸使用的素材副本。</p>
+      <label for="project-location-base">上層資料夾</label>
+      <div class="export-folder-row"><input id="project-location-base" autocomplete="off"><button type="button" class="button subtle" id="project-location-browse">瀏覽…</button></div>
+      <p id="project-location-destination" class="field-hint" aria-live="polite"></p>
+      <p id="project-location-status" role="status"></p>
+      <div class="dialog-actions"><button type="button" class="button subtle" id="project-location-desktop">使用預設資料夾</button><button type="button" class="button primary" id="project-location-submit">儲存位置</button></div>
+    </form>
+  </dialog>
   <dialog id="export-dialog"><form method="dialog" class="dialog-card export-card"><div class="dialog-top"><div><div class="eyebrow">SAVE VIDEO</div><h2>匯出影片</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p class="export-intro">選擇影片名稱與畫質，完成後儲存在你的電腦。</p>
     <div class="export-section"><div class="export-section-title">儲存位置</div><label for="export-filename">影片名稱 <span class="export-optional">不需輸入副檔名</span></label><input id="export-filename" type="text" maxlength="220" placeholder="例如 台中騎行精華" autocomplete="off"><label for="export-directory">儲存資料夾</label><div class="export-folder-row"><input id="export-directory" type="text" placeholder="選擇或輸入資料夾路徑" autocomplete="off"><button class="button subtle" id="export-browse" type="button">瀏覽…</button></div><div class="export-destination" id="export-destination" aria-live="polite"></div></div>
     <div class="export-section"><div class="export-section-title">畫面與格式</div><label for="export-aspect">畫面比例</label><select id="export-aspect"><option value="project">跟隨專案</option><option value="9:16">9:16（直式）</option><option value="16:9">16:9（橫式）</option><option value="1:1">1:1（正方形）</option><option value="4:5">4:5（直式）</option><option value="3:4">3:4（直式）</option><option value="4:3">4:3（橫式）</option></select><label for="export-resolution">解析度</label><select id="export-resolution"></select><div class="export-resolution-note" id="export-resolution-note"></div><label for="export-fit">畫面如何放入</label><select id="export-fit"><option value="contain">完整保留（可能有黑邊）</option><option value="cover">填滿畫面（中心裁切）</option></select><p class="field-hint">選擇填滿時會裁切整個畫面，包含文字；完整保留可能出現黑邊。</p><div class="field-row"><div class="field"><label for="export-format">影片格式</label><select id="export-format"></select></div><div class="field"><label for="export-codec">影片編碼</label><select id="export-codec"></select></div></div><div class="export-codec-note" id="export-codec-note"></div></div>
@@ -353,10 +364,12 @@
   <script src="/public-assets.js"></script>
   <script src="/spotdl.js?search=1"></script>
   <script src="/footage-events.js"></script>
+  <script src="/project-workspace-ui.js?v=1"></script>
+  <script src="/preview-media.js?v=1"></script>
   <script src="/text-effect-presets.js?v=1"></script>
   <script src="/text-track.js?v=5"></script>
   <script src="/text-gestures.js?v=2"></script>
-  <script src="/app.js?preview-perf=1&output=3&text-track=5"></script>
+  <script src="/app.js?preview-perf=1&output=3&text-track=5&preview-proxy=1&project-workspace=1"></script>
   <script src="/project-luts.js"></script>
   <script src="/bundled-assets.js"></script>
   <script src="/transition-presets.js"></script>

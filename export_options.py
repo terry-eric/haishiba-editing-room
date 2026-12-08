@@ -47,13 +47,13 @@ def assert_local_path(value: str | Path) -> None:
             raise ValueError('請選擇本機磁碟，不能使用網路磁碟機')
 
 
-def _known_videos_directory() -> str | None:
-    """Return the Windows Videos known-folder path without accessing it."""
+def _known_windows_directory(folder: int) -> str | None:
+    """Return a Windows shell folder without accessing it."""
     if os.name == 'nt':
         try:
             import ctypes
             buffer = ctypes.create_unicode_buffer(32768)
-            if ctypes.windll.shell32.SHGetFolderPathW(None, 14, None, 0, buffer) == 0:
+            if ctypes.windll.shell32.SHGetFolderPathW(None, folder, None, 0, buffer) == 0:
                 return buffer.value
         except (AttributeError, OSError, ValueError):
             pass
@@ -78,7 +78,7 @@ def _existing_local_directory(value: str | Path | None) -> str | None:
 
 def default_export_directory() -> str:
     """Return a safe existing local directory, preferring the Videos folder."""
-    known = _known_videos_directory()
+    known = _known_windows_directory(14)
     try:
         home = Path.home()
     except (RuntimeError, OSError):
@@ -90,6 +90,17 @@ def default_export_directory() -> str:
         if local:
             return local
     raise ValueError('找不到可用的本機資料夾，請選擇本機磁碟上的儲存位置')
+
+
+def default_project_directory() -> str:
+    """Suggest a shared project directory on the user's actual Desktop."""
+    local = _existing_local_directory(_known_windows_directory(16))
+    if not local:
+        try:
+            local = _existing_local_directory(Path.home() / 'Desktop')
+        except (OSError, RuntimeError):
+            local = None
+    return str(Path(local or default_export_directory()) / '灰柴剪輯室')
 
 
 def default_export_filename(name: str) -> str:
@@ -105,10 +116,15 @@ def pick_export_directory(initial_path: str | None = None, purpose: str = 'expor
     """Open one native folder chooser in a child process after an explicit UI click."""
     if initial_path is not None and not isinstance(initial_path, str):
         raise ValueError('資料夾路徑無效')
-    if purpose not in ('export', 'media'):
+    titles = {'export':'選擇影片儲存資料夾', 'media':'選擇素材資料夾', 'project':'選擇專案的上層資料夾'}
+    if purpose not in titles:
         raise ValueError('資料夾用途無效')
-    title = '選擇素材資料夾' if purpose == 'media' else '選擇影片儲存資料夾'
-    initial = _existing_local_directory(initial_path) or default_export_directory()
+    title = titles[purpose]
+    initial = _existing_local_directory(initial_path)
+    if not initial and purpose == 'project':
+        project_directory = Path(default_project_directory())
+        initial = _existing_local_directory(project_directory) or str(project_directory.parent)
+    initial = initial or default_export_directory()
     if not _DIALOG_LOCK.acquire(blocking=False):
         raise ValueError('資料夾選擇視窗已開啟')
     code = (
