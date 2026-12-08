@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 
 _CODECS = {
+    'raw_rgb': {'encoder': 'rawvideo', 'label': '未壓縮 RGB + PCM', 'formats': ('mov',), 'audio': 'pcm_f32le'},
     'h264': {'encoder': 'libx264', 'label': 'H.264 (CPU)', 'formats': ('mp4', 'mov', 'mkv'), 'audio': 'aac'},
     'hevc': {'encoder': 'libx265', 'label': 'H.265 / HEVC (CPU)', 'formats': ('mp4', 'mov', 'mkv'), 'audio': 'aac'},
     'h264_nvenc': {'encoder': 'h264_nvenc', 'label': 'H.264 (NVIDIA GPU)', 'formats': ('mp4', 'mov', 'mkv'), 'audio': 'aac'},
@@ -180,6 +181,23 @@ def project_output_size(project):
     return max(64, 2 * math.floor(width * 1920 / limit)), max(64, 2 * math.floor(height * 1920 / limit))
 
 
+def maximum_export_size(width, height):
+    factor = 3840 / max(width, height)
+    return tuple(max(64, min(3840, 2 * round(size * factor / 2))) for size in (width, height))
+
+
+def render_canvas_size(project, options):
+    """Compose a master at export resolution before rotating or reframing it."""
+    width, height = project['width'], project['height']
+    if options['codec'] != 'raw_rgb':
+        return width, height
+    rotated = rotated_frame_size(width, height, project.get('output_rotation', 0))
+    ratios = options['output_width'] / rotated[0], options['output_height'] / rotated[1]
+    factor = max(ratios) if options['output_fit'] == 'cover' else min(ratios)
+    factor = min(max(1, factor), 3840 / max(width, height))
+    return tuple(max(64, min(3840, 2 * round(size * factor / 2))) for size in (width, height))
+
+
 def export_size(request: dict, width: int, height: int) -> tuple[int, int]:
     """Validate optional export-only dimensions, preserving project settings."""
     w, h = request.get('output_width'), request.get('output_height')
@@ -231,7 +249,8 @@ def capabilities(ffmpeg: str) -> dict:
               and (not name.endswith('_nvenc') or _encoder_works(str(ffmpeg), spec['encoder']))]
     supported = [fmt for fmt in _FORMATS if any(fmt in c['formats'] for c in codecs)]
     return {'formats': supported, 'codecs': codecs, 'bitrate_kbps_min': 100,
-            'bitrate_kbps_max': 100000, 'range_units': 'seconds'}
+            'bitrate_kbps_max': 100000, 'range_units': 'seconds',
+            'default_codec': 'raw_rgb', 'default_format': 'mov'}
 
 
 def _number(value, name: str) -> float:
@@ -258,13 +277,18 @@ def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
     if target.exists(): raise ValueError('輸出檔案已存在，請使用其他檔名')
     if not target.parent.is_dir(): raise ValueError('輸出資料夾不存在')
 
-    codec = request.get('codec') or ('vp9' if container == 'webm' else 'h264')
+    default = {'webm': 'vp9', 'mov': 'raw_rgb'}.get(container, 'h264')
+    if container == 'mov' and request.get('bitrate_kbps') is not None:
+        default = 'h264'
+    codec = request.get('codec') or default
     if not isinstance(codec, str) or codec not in _CODECS: raise ValueError('不支援的影片編碼器')
     spec = _CODECS[codec]
     if container not in spec['formats']: raise ValueError('影片格式與編碼器不相容')
     available = _available_encoders(str(ffmpeg))
     if spec['encoder'] not in available or spec['audio'] not in available:
         raise ValueError(f'{spec["label"]} 或對應音訊編碼器在這台電腦無法使用')
+    if codec == 'raw_rgb':
+        width, height = maximum_export_size(width, height)
     output_width, output_height = export_size(request, width, height)
     output_fit = request.get('output_fit', 'contain')
     if output_fit not in ('contain', 'cover'):
@@ -272,6 +296,8 @@ def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
     gpu_processing = request.get('gpu_processing', False)
     if not isinstance(gpu_processing, bool):
         raise ValueError('GPU 畫面處理設定必須為開啟或關閉')
+    if codec == 'raw_rgb' and gpu_processing:
+        raise ValueError('未壓縮 RGB 匯出使用 CPU，請關閉 GPU 縮放')
     if codec.endswith('_nvenc') and not _encoder_works(str(ffmpeg), spec['encoder'], output_width, output_height):
         raise ValueError(f'{spec["label"]} 在此畫面尺寸無法使用，請選 CPU 編碼器或調整尺寸')
 
@@ -286,6 +312,8 @@ def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
 
     bitrate = request.get('bitrate_kbps')
     if bitrate is not None:
+        if codec == 'raw_rgb':
+            raise ValueError('未壓縮 RGB 不使用目標位元率')
         bitrate = _number(bitrate, '影片位元率')
         if bitrate < 100 or bitrate > 100000 or not bitrate.is_integer():
             raise ValueError('影片位元率須為 100–100000 kbps 的整數')
@@ -300,8 +328,10 @@ def output_args(options: dict) -> list[str]:
     """Build FFmpeg output-side flags from a previously validated result."""
     spec = _CODECS[options['codec']]
     args = ['-ss', f'{options["range_start"]:.9g}', '-t', f'{options["duration"]:.9g}',
-            '-c:v', spec['encoder'], '-pix_fmt', 'yuv420p']
-    if options['codec'] == 'vp9':
+            '-c:v', spec['encoder'], '-pix_fmt', 'rgb24' if options['codec'] == 'raw_rgb' else 'yuv420p']
+    if options['codec'] == 'raw_rgb':
+        args += ['-tag:v', 'raw ']
+    elif options['codec'] == 'vp9':
         args += ['-deadline', 'good', '-cpu-used', '4']
         if options['bitrate_kbps'] is None: args += ['-crf', '32', '-b:v', '0']
     elif options['codec'].endswith('_nvenc'):

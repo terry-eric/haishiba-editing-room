@@ -49,7 +49,7 @@ from lut_sources import update_lut_source, validate_lut_sources
 from export_options import (capabilities as export_capabilities, resolve_export,
                             output_args as export_output_args, default_export_directory,
                             default_export_filename, pick_export_directory, assert_local_path,
-                            project_output_size, rotated_frame_size, validate_output_rotation)
+                            project_output_size, render_canvas_size, rotated_frame_size, validate_output_rotation)
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data'
@@ -936,8 +936,14 @@ def render(p, output, options=None, _force_cpu=False):
                 render_curve_audio(ffmpeg,m['path'],c['in'],c['out']-c['in'],c['speed_curve'],sound)
                 curve_audio_inputs[i]=len(clips)+len(curve_audio_inputs)
                 cmd+=['-i',str(sound)]
-        w,h,f=p['width'],p['height'],p['fps']
-        graph=[f'color=c=black:s={w}x{h}:r={f}:d={total}[base]',f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silence]']
+        w,h=render_canvas_size(p,options)
+        f=p['fps']
+        text_scale=min(w/p['width'], h/p['height'])
+        raw_rgb=options['codec']=='raw_rgb'
+        canvas_format=',format=yuv444p' if raw_rgb else ''
+        overlay_format=':format=yuv444' if raw_rgb else ''
+        scale_format=':flags=lanczos' if raw_rgb else ''
+        graph=[f'color=c=black:s={w}x{h}:r={f}:d={total}{canvas_format}[base]',f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silence]']
         staged_luts = {}
         current='base'; audios=['[silence]']
         for i,c in enumerate(clips):
@@ -951,7 +957,7 @@ def render(p, output, options=None, _force_cpu=False):
                 timing = (f"trim=end_frame=1,loop=loop={int(length*f)+2}:size=1:start=0,setpts=N/({f}*TB),trim=duration={length:.10g}," if c['playback_mode']=='freeze' else ('reverse,setpts=PTS-STARTPTS,' if c['playback_mode']=='reverse' else ''))
                 retime=f"setpts='({curve_pts_expr(c['speed_curve'])})/TB'" if c.get('speed_curve') else f'setpts=(PTS-STARTPTS)/{1 if c["playback_mode"]=="freeze" else speed:.10g}'
                 scaler = (f'format=yuv420p,hwupload_cuda,scale_cuda={w}:{h}:force_original_aspect_ratio=decrease,hwdownload,format=yuv420p'
-                          if use_gpu and m['type']=='video' and cuda_scalable_source(m) else f'scale={w}:{h}:force_original_aspect_ratio=decrease')
+                          if use_gpu and m['type']=='video' and cuda_scalable_source(m) else f'scale={w}:{h}:force_original_aspect_ratio=decrease{scale_format}{canvas_format}')
                 base = f'[{i}:v]{timing}{rotate}{scaler},setsar=1,{retime},fps={f},eq=brightness={c["brightness"]:.10g}:contrast={c["contrast"]:.10g}:saturation={c["saturation"]:.10g}'
                 fades = ''
                 if c['video_fade_in']:
@@ -974,7 +980,7 @@ def render(p, output, options=None, _force_cpu=False):
                     graph.append(f'[original{i}][graded{i}]blend=all_expr=\'A*{1-strength:.9g}+B*{strength:.9g}\',' + finish)
                 xpos=f"({keyframe_expr(keys,'x',f'(t-{start:.10g})')})+({c['reframe_x']:.10g})"
                 ypos=f"({keyframe_expr(keys,'y',f'(t-{start:.10g})')})+({c['reframe_y']:.10g})"
-                graph.append(f'[{current}][v{i}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'[ov{i}]');current=f'ov{i}'
+                graph.append(f'[{current}][v{i}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'{overlay_format}[ov{i}]');current=f'ov{i}'
             if m['has_audio'] and c['playback_mode']!='freeze':
                 delay=int(round(start*1000))
                 audio_fades = ''
@@ -999,8 +1005,12 @@ def render(p, output, options=None, _force_cpu=False):
         visible_texts=[t for t in p['texts'] if not t.get('binding_hidden')]
         staged_fonts = {}
         for i,t in enumerate(visible_texts):
+            t = dict(t)
             filename=f'caption{i}.txt'; (Path(tmpdir.name)/filename).write_text(t['text'],encoding='utf-8')
             validate_text(t)
+            if text_scale != 1:
+                for key in ('size', 'outline_width', 'shadow_blur', 'shadow_offset_x', 'shadow_offset_y'):
+                    t[key] = round(t[key] * text_scale)
             font = font_path(t['font_id'])
             if font not in staged_fonts:
                 fontname = f'font{len(staged_fonts)}{font.suffix.lower()}'
@@ -1017,9 +1027,9 @@ def render(p, output, options=None, _force_cpu=False):
                 xexpr=f'(W-(w-{2*margin}))*{t["x"]}-{margin}+{sx}'
                 yexpr=f'(H-{height})*{t["y"]}-{margin}+{sy}'
                 graph.append(f'movie={asset},format=rgba[shadow_src{i}]')
-                graph.append(f'[{current}][shadow_src{i}]overlay=x=\'{xexpr}\':y=\'{yexpr}\':eof_action=repeat:repeatlast=1:enable=\'between(t,{t["start"]},{end})\'[shadow_out{i}]')
+                graph.append(f'[{current}][shadow_src{i}]overlay=x=\'{xexpr}\':y=\'{yexpr}\':eof_action=repeat:repeatlast=1:enable=\'between(t,{t["start"]},{end})\'{overlay_format}[shadow_out{i}]')
                 current=f'shadow_out{i}'
-            graph.append(f'[{current}]drawtext=fontfile={fontname}:textfile={filename}:expansion=none:fontcolor={color}:fontsize={t["size"]}:x=(w-text_w)*{t["x"]}:y=(h-text_h)*{t["y"]}:borderw={t["outline_width"]}:bordercolor={outline}@0.65:box=1:boxcolor={box}@{t["box_opacity"]}:boxborderw=6:enable=\'between(t,{t["start"]},{end})\'[text{i}]'); current=f'text{i}'
+            graph.append(f'[{current}]drawtext=fontfile={fontname}:textfile={filename}:expansion=none:fontcolor={color}:fontsize={t["size"]}:x=(w-text_w)*{t["x"]}:y=(h-text_h)*{t["y"]}:borderw={t["outline_width"]}:bordercolor={outline}@0.65:box=1:boxcolor={box}@{t["box_opacity"]}:boxborderw={round(6*text_scale)}:enable=\'between(t,{t["start"]},{end})\'[text{i}]'); current=f'text{i}'
         angle = p.get('output_rotation', 0)
         if angle:
             w, h = rotated_frame_size(w, h, angle)
@@ -1033,9 +1043,9 @@ def render(p, output, options=None, _force_cpu=False):
         output_width=options.get('output_width',w); output_height=options.get('output_height',h)
         if (output_width,output_height)!=(w,h):
             if options.get('output_fit','contain') == 'cover':
-                graph.append(f'[{current}]scale={output_width}:{output_height}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={output_width}:{output_height}:(iw-ow)/2:(ih-oh)/2,setsar=1[export_scaled]')
+                graph.append(f'[{current}]scale={output_width}:{output_height}:force_original_aspect_ratio=increase:force_divisible_by=2{scale_format},crop={output_width}:{output_height}:(iw-ow)/2:(ih-oh)/2,setsar=1[export_scaled]')
             else:
-                graph.append(f'[{current}]scale={output_width}:{output_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={output_width}:{output_height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[export_scaled]')
+                graph.append(f'[{current}]scale={output_width}:{output_height}:force_original_aspect_ratio=decrease:force_divisible_by=2{scale_format},pad={output_width}:{output_height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[export_scaled]')
             current='export_scaled'
         graph.append(''.join(audios)+f'amix=inputs={len(audios)}:duration=longest:normalize=0,atrim=duration={total}[audio]')
         # File-based filtergraphs work with legacy FFmpeg and keep the generated

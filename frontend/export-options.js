@@ -6,12 +6,13 @@
   const filename = $('export-filename'), directory = $('export-directory'), browse = $('export-browse');
   const format = $('export-format'), codec = $('export-codec'), resolution = $('export-resolution');
   const aspect = $('export-aspect'), fit = $('export-fit'), gpuProcessing = $('export-gpu-processing');
+  const bitrateField = $('export-bitrate');
   const status = $('export-status'), submit = $('export-submit');
   const formats = [
     ['mp4','MP4（最通用）'], ['mov','MOV（適合後製）'],
     ['mkv','MKV（彈性容器）'], ['webm','WebM（網頁用途）']
   ];
-  let available = [], project = null, ready = false, generation = 0;
+  let available = [], defaultCodec = 'raw_rgb', project = null, ready = false, generation = 0;
   const rememberDirectory = () => { try { if (directory.value.trim()) localStorage.setItem('editor-export-directory', directory.value.trim()); } catch (_) {} };
   const lastDirectory = () => { try { return localStorage.getItem('editor-export-directory') || ''; } catch (_) { return ''; } };
   for (const [value, label] of formats) format.add(new Option(label, value));
@@ -34,24 +35,24 @@
     const [w,h] = aspect.value.split(':').map(Number);
     return [w,h];
   }
-  function sizeFor(shortSide) {
+  function sizeFor(shortSide = Infinity) {
     const [w,h] = dimensionsForAspect();
     const factor = Math.min(shortSide / Math.min(w,h), 3840 / Math.max(w,h));
     return [Math.min(3840,even(w * factor)), Math.min(3840,even(h * factor))];
   }
   function fillResolutions(preserve = false) {
     const [w,h] = projectDimensions();
-    const previous = preserve ? resolution.value : 'project';
+    const previous = preserve ? resolution.value : 'max';
     resolution.replaceChildren();
     const projectSize = aspect.value === 'project' ? [w,h] : sizeFor(Math.min(w,h));
     const projectLabel = aspect.value === 'project' ? '跟隨專案' : '依專案畫質';
-    const choices = [['project', projectLabel, projectSize],
+    const choices = [['max', '最高解析度', sizeFor()], ['project', projectLabel, projectSize],
       ['720', '720p', sizeFor(720)], ['1080', '1080p', sizeFor(1080)], ['2160', '2160 級（4K）', sizeFor(2160)]];
     for (const [value, name, size] of choices) {
       const o = new Option(`${name}（${size[0]} × ${size[1]}）`, value);
       o.dataset.width = size[0]; o.dataset.height = size[1]; resolution.add(o);
     }
-    resolution.value = previous; updateResolutionNote();
+    resolution.value = previous || 'max'; updateResolutionNote();
   }
   function updateResolutionNote() {
     const option = resolution.selectedOptions[0];
@@ -60,7 +61,8 @@
     const ratio = aspect.value === 'project'
       ? (project?.output_rotation ? '跟隨專案（全片旋轉 ' + project.output_rotation + '°）' : '跟隨專案')
       : aspect.value;
-    $('export-resolution-note').textContent = `比例 ${ratio}；720p／1080p／2160 級以短邊計算，最長邊不超過 3840 像素。影格率 ${project?.fps || 30} FPS。${bigger ? '放大解析度不會增加原素材細節。' : ''}`;
+    $('export-resolution-note').textContent = `比例 ${ratio}。最高解析度長邊為 3840 像素，影格率 ${project?.fps || 30} FPS。${bigger ? '素材本身的解析度會影響細節。' : ''}`;
+    updateCodecNote();
   }
   function fillCodecs(preferDefault = false) {
     const old = codec.value;
@@ -71,13 +73,24 @@
     if (!preferDefault && candidates.some(c=>c.id===old)) codec.value=old;
     else {
       const preference = format.value === 'webm' ? ['vp9'] : ['h264_nvenc','h264','hevc_nvenc','hevc','vp9'];
+      if (format.value === 'mov') preference.unshift(defaultCodec);
       codec.value = preference.find(id=>candidates.some(c=>c.id===id)) || candidates[0]?.id || '';
     }
     updateCodecNote();
   }
   function updateCodecNote() {
     const id = codec.value;
+    const raw = id === 'raw_rgb';
+    bitrateField.disabled = raw;
+    if (gpuProcessing) {
+      gpuProcessing.disabled = raw;
+      if (raw) gpuProcessing.checked = false;
+    }
+    if (ready) submit.disabled = !id;
+    const option = resolution.selectedOptions[0];
+    const gbPerMinute = (Number(option?.dataset.width) * Number(option?.dataset.height) * 3 * (project?.fps || 30) + 384000) * 60 / 1e9;
     $('export-codec-note').textContent = !id ? '此格式目前沒有可用的編碼器。' :
+      raw ? `未壓縮 RGB 影像、PCM 音訊。約 ${gbPerMinute.toFixed(1)} GB／分鐘。` :
       id.startsWith('h264') ? 'H.264 相容性較佳，適合一般分享。' + (id.endsWith('_nvenc') ? ' 已使用 NVIDIA 加速。' : '') :
       id.startsWith('hevc') ? 'H.265 可節省空間，但部分裝置可能不支援。' + (id.endsWith('_nvenc') ? ' 已使用 NVIDIA 加速。' : '') :
       'VP9 適合網頁播放；編碼時間可能較長。';
@@ -111,10 +124,10 @@
     const token = ++generation;
     project = p; ready = false;
     filename.value = (p?.name || '我的影片').trim(); const initialName = filename.value; directory.value = lastDirectory();
-    format.value = 'mp4'; aspect.value = preview.portrait ? '9:16' : 'project'; fit.value = preview.portrait ? 'cover' : 'contain'; if(gpuProcessing)gpuProcessing.checked=false;
+    format.value = 'mov'; aspect.value = preview.portrait ? '9:16' : 'project'; fit.value = preview.portrait ? 'cover' : 'contain'; if(gpuProcessing)gpuProcessing.checked=false;
     // Advanced fields belong to this export, not the next dialog or project.
     // Leaving a hidden range behind can silently export only part of a video.
-    $('export-bitrate').value=''; $('export-range-start').value=''; $('export-range-end').value='';
+    bitrateField.value=''; $('export-range-start').value=''; $('export-range-end').value='';
     fillResolutions(); updateDestination();
     status.textContent='正在準備匯出設定…'; status.classList.remove('error'); submit.disabled=true;
     try {
@@ -126,11 +139,16 @@
       if (!directory.value.trim()) directory.value = defs.directory || '';
       if (filename.value === initialName && defs.filename) filename.value = defs.filename;
       available = Array.isArray(opts.codecs) ? opts.codecs : [];
+      defaultCodec = opts.default_codec || 'raw_rgb';
       for (const item of format.options) item.disabled = !(opts.formats || []).includes(item.value);
-      if (format.selectedOptions[0]?.disabled) format.value = opts.formats?.[0] || '';
+      format.value = opts.default_format || 'mov';
       fillCodecs(true); updateDestination();
-      if (!codec.value) throw Error('找不到可用的影片編碼器。');
-      ready = true; status.textContent=''; submit.disabled=false;
+      ready = true;
+      if (codec.value !== defaultCodec) {
+        codec.value = '';
+        status.textContent = '此版本無法用未壓縮格式匯出。請選擇可用的格式與編碼器。';
+      } else status.textContent = '';
+      updateCodecNote();
     } catch (e) {
       if (token !== generation || !dialog.open) return;
       status.textContent = e.message; status.classList.add('error'); submit.disabled=false;
@@ -147,8 +165,8 @@
   browse.addEventListener('click', chooseFolder);
   aspect.addEventListener('change', () => fillResolutions(true));
   resolution.addEventListener('change', updateResolutionNote);
-  format.addEventListener('change', ()=>{fillCodecs(true);updateDestination()});
-  codec.addEventListener('change', updateCodecNote);
+  format.addEventListener('change', ()=>{if (ready && codec.value === '') status.textContent='';fillCodecs(true);updateDestination()});
+  codec.addEventListener('change', ()=>{if (ready) status.textContent='';updateCodecNote()});
   filename.addEventListener('input', updateDestination);
   directory.addEventListener('input', updateDestination);
   directory.addEventListener('change', rememberDirectory);
@@ -159,7 +177,8 @@
       const option=resolution.selectedOptions[0], path=targetPath();
       if (!codec.value) throw Error('此格式沒有可用的編碼器。');
       const result={path,codec:codec.value,output_width:Number(option.dataset.width),output_height:Number(option.dataset.height),output_fit:fit.value,gpu_processing:gpuProcessing?.checked===true};
-      const bitrate=$('export-bitrate').value, start=$('export-range-start').value, end=$('export-range-end').value;
+      const bitrate=bitrateField.disabled ? '' : bitrateField.value;
+      const start=$('export-range-start').value, end=$('export-range-end').value;
       if (bitrate !== '') result.bitrate_kbps=Number(bitrate);
       if (start !== '') result.range_start=Number(start);
       if (end !== '') result.range_end=Number(end);
