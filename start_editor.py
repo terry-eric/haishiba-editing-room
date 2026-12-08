@@ -5,21 +5,25 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-URL = 'http://127.0.0.1:17865/'
+DEFAULT_PORT = 17865
 
-def existing_editor():
+def existing_editor(url):
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(URL + 'api/health', timeout=1) as response:
+        with opener.open(url + 'api/health', timeout=1) as response:
             return response.headers.get('Server', '').startswith('LocalEditor/')
     except (urllib.error.URLError, TimeoutError, OSError):
         return False
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--no-browser', action='store_true', help='Start the editor without opening a browser.')
+parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='Local HTTP port (default: %(default)s).')
 args = parser.parse_args()
+if not 1 <= args.port <= 65535:
+    parser.error('--port must be between 1 and 65535')
+URL = f'http://127.0.0.1:{args.port}/'
 
-if existing_editor():
+if existing_editor(URL):
     print(f'剪輯室已在執行：{URL}')
     if not args.no_browser:
         webbrowser.open(URL)
@@ -27,7 +31,7 @@ if existing_editor():
 
 try:
     from backend import Handler, ThreadingHTTPServer
-    server = ThreadingHTTPServer(('127.0.0.1', 17865), Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
 except ModuleNotFoundError as exc:
     print(f'缺少 Python 套件：{exc.name}。請先參考 README.md 安裝必要套件。')
     sys.exit(1)

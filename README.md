@@ -4,11 +4,14 @@
 
 ## 下載與啟動
 
-1. 從 [GitHub Releases](https://github.com/terry-eric/haishiba-editing-room/releases/latest) 下載 `HaishibaEditingRoom-*-windows.zip`，解壓縮到可寫入的資料夾。
-2. 安裝 [Python 3.12](https://www.python.org/downloads/windows/) 和 [FFmpeg](https://ffmpeg.org/download.html#build-windows)，並將含 `ffmpeg.exe` 和 `ffprobe.exe` 的資料夾加入 `PATH`。也可用 `FFMPEG_PATH` 指定 `ffmpeg.exe`。
-3. 雙擊 `Start-Windows.cmd`。第一次啟動需要網路，以便在解壓目錄的 `.venv` 安裝 Python 套件。剪輯室開啟後請保留啟動視窗。
+1. 從 [GitHub Releases](https://github.com/terry-eric/haishiba-editing-room/releases/latest) 下載 `HaishibaEditingRoom-*-windows-x64-portable.zip`，將整個 ZIP 解壓縮到可寫入的資料夾。
+2. 在 Windows 10 或 11（x64）雙擊 `Start-Windows.cmd`。ZIP 已包含 Python、必要套件和 FFmpeg，第一次啟動也能離線。剪輯室會在預設瀏覽器開啟，使用時請保留啟動視窗。
 
-若要手動啟動，可在解壓目錄或儲存庫根目錄使用以下指令。
+舊版正在執行時，新開的啟動檔會沿用同一個本機網址。要開啟新解壓的版本，可關閉舊版啟動視窗後重新開啟，或在新資料夾執行 `Start-Windows.cmd --port 17972` 指定另一個未被占用的連接埠。可透過專案管理匯入先前專案資料夾中的 `專案.json`。
+
+### 從原始碼啟動
+
+安裝 [Python 3.12](https://www.python.org/downloads/windows/) 和 [FFmpeg](https://ffmpeg.org/download.html#build-windows)，並將 FFmpeg 的執行檔資料夾加入 `PATH`。也可用 `FFMPEG_PATH` 指定 `ffmpeg.exe`。在儲存庫根目錄執行：
 
 ```powershell
 python -m venv .venv
@@ -16,7 +19,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe start_editor.py
 ```
 
-瀏覽器會開啟 `http://127.0.0.1:17865/`。匯入自己的本機素材即可開始。預設啟用 CLI 工具連線；若要使用 MCP，在同一個 Python 環境安裝 `mcp-requirements.txt` 後，從畫面上的「工具連線」選擇 MCP。
+瀏覽器會開啟 `http://127.0.0.1:17865/`。匯入自己的本機素材即可開始。預設啟用 CLI 工具連線；若要使用 MCP，可在原始碼版的 Python 環境安裝 `mcp-requirements.txt`，再從畫面上的「工具連線」選擇 MCP。
+
+免安裝版所附第三方元件的授權與來源見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+維護者可依 `tools/build_windows_portable.py` 內的檔名與 SHA-256 準備依賴，再於 Windows 執行 `python tools/build_windows_portable.py 0.2.1 --inputs <依賴資料夾> --output <輸出資料夾>`。封裝以目前 Git 提交為準。
 
 ## 專案資料夾
 

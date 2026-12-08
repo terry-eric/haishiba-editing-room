@@ -3,6 +3,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
 set "VENV_PY=.venv\Scripts\python.exe"
+set "PORTABLE_PY=runtime\python\python.exe"
+if exist runtime\ goto portable
 if exist "%VENV_PY%" goto packages
 
 py -3.12 -m venv .venv >nul 2>&1
@@ -23,8 +25,22 @@ if errorlevel 1 (
 
 "%VENV_PY%" start_editor.py %*
 if errorlevel 1 goto failed
+goto done
+
+:portable
+set "FFMPEG_PATH=%CD%\runtime\ffmpeg\bin\ffmpeg.exe"
+if not exist "%PORTABLE_PY%" goto incomplete
+if not exist "%FFMPEG_PATH%" goto incomplete
+"%PORTABLE_PY%" -X utf8 -B start_editor.py %*
+if errorlevel 1 goto failed
+
+:done
 popd
 exit /b 0
+
+:incomplete
+echo The portable runtime is incomplete. Extract the complete ZIP and try again.
+goto failed
 
 :failed
 echo Could not start Haishiba Editing Room. See README.md for setup instructions.
