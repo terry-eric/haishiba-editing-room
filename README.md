@@ -2,9 +2,13 @@
 
 在瀏覽器操作的 Windows 本機影片編輯器。可匯入本機素材、編輯時間軸、比對版本和匯出成片。
 
-## 啟動
+## 下載與啟動
 
-使用 Python 3.11 或以上版本，並將含 `ffmpeg` 和 `ffprobe` 的 FFmpeg 安裝到 `PATH`。也可用 `FFMPEG_PATH` 指定本機的 `ffmpeg.exe`。
+1. 從 [GitHub Releases](https://github.com/terry-eric/haishiba-editing-room/releases/latest) 下載 `HaishibaEditingRoom-*-windows.zip`，解壓縮到可寫入的資料夾。
+2. 安裝 [Python 3.12](https://www.python.org/downloads/windows/) 和 [FFmpeg](https://ffmpeg.org/download.html#build-windows)，並將含 `ffmpeg.exe` 和 `ffprobe.exe` 的資料夾加入 `PATH`。也可用 `FFMPEG_PATH` 指定 `ffmpeg.exe`。
+3. 雙擊 `Start-Windows.cmd`。第一次啟動需要網路，以便在解壓目錄的 `.venv` 安裝 Python 套件。剪輯室開啟後請保留啟動視窗。
+
+若要手動啟動，可在解壓目錄或儲存庫根目錄使用以下指令。
 
 ```powershell
 python -m venv .venv
