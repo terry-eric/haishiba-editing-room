@@ -1,0 +1,178 @@
+.text-track-panel[hidden], .text-track-panel [hidden], #inspector-content[hidden] {
+  display: none;
+}
+
+.text-track-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.text-track-panel header, .text-track-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.text-track-panel header {
+  justify-content: space-between;
+}
+
+.text-track-panel h3, .text-track-panel p, .text-track-panel ol {
+  margin: 0;
+}
+
+.text-track-panel fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.text-track-list {
+  list-style: none;
+  padding: 0;
+  max-height: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.text-track-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.text-track-cue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  text-align: left;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.text-track-cue[aria-current="true"] {
+  border-color: currentColor;
+}
+
+.text-track-time {
+  font-variant-numeric: tabular-nums;
+  opacity: .75;
+}
+
+.text-track-panel textarea {
+  width: 100%;
+  min-height: 3.4rem;
+  padding: 6px;
+  margin: 4px 0;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: inherit;
+  resize: vertical;
+}
+
+.text-track-poses {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.text-track-panel .text-track-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  margin-block: 8px;
+}
+
+.text-track-panel details {
+  margin-block: 8px;
+}
+
+.text-track-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.text-track-settings input[type="color"] {
+  width: 100%;
+  min-height: 26px;
+}
+
+.text-track-poses label, .text-track-panel .text-track-field {
+  display: grid;
+  gap: 2px;
+  margin-block: 4px;
+}
+
+.text-track-panel input[type="number"] {
+  min-width: 0;
+  width: 100%;
+}
+
+.text-preview-editable .preview-text-item {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+
+#preview-stage:has(.preview-text-item) #preview-empty {
+  visibility: hidden;
+}
+
+.text-adjust-frame[hidden] {
+  display: none;
+}
+
+.text-adjust-frame {
+  position: absolute;
+  z-index: 22;
+  border: 1px solid #72f2df;
+  box-shadow: 0 0 0 1px #111a;
+  box-sizing: border-box;
+  cursor: move;
+  touch-action: none;
+}
+
+.text-adjust-corner {
+  position: absolute;
+  appearance: none;
+  translate: -50% -50%;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.text-adjust-corner::after {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: auto;
+  background: #72f2df;
+  border: 1px solid #173331;
+}
+
+.text-adjust-corner[data-corner="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.text-adjust-corner[data-corner="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.text-adjust-corner[data-corner="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.text-adjust-corner[data-corner="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.text-adjust-corner:focus-visible, .text-adjust-frame:focus-visible { outline: 2px solid #fff; }

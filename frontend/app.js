@@ -5,8 +5,9 @@
   let video=$('preview-video');
   let reviewView = null;
   let project = null, selected = null, playhead = 0, playing = false, timer = null;
+  let cuePreviewEnd = null;
   let capabilityChecked=false;
-  const editorCapabilities={portrait_reframe:false,continuous_review:false,caption_binding:false,speech_captions:false,quality_check:false,media_tags:false,public_assets:false,beat_markers:false};
+  const editorCapabilities={portrait_reframe:false,continuous_review:false,caption_binding:false,speech_captions:false,quality_check:false,media_tags:false,public_assets:false,beat_markers:false,output_rotation:false,text_animation:false,text_styles:false};
   function hasSavedReframe(){return !!project?.clips?.some(c=>Number(c.reframe_x||0)!==0||Number(c.reframe_y||0)!==0)}
   function updateCapabilityWarning(){const warning=$('feature-compat-warning');if(!capabilityChecked){warning.hidden=false;warning.textContent='正在檢查本機服務版本…';return}warning.hidden=editorCapabilities.portrait_reframe&&editorCapabilities.continuous_review&&editorCapabilities.caption_binding&&editorCapabilities.speech_captions&&editorCapabilities.quality_check&&editorCapabilities.media_tags;if(!warning.hidden)warning.textContent='本機服務尚未載入最新版功能。請重新啟動本機服務並重新整理頁面。'+(!editorCapabilities.portrait_reframe&&hasSavedReframe()?' 目前專案含新版畫面位移，為避免匯出失準，請先重啟再匯出。':'')}
   // Mask the project canvas after compositing, matching a centred 9:16 cover export.
@@ -39,7 +40,7 @@
   let proxyGpuPreference=false;
   try{proxyGpuPreference=localStorage.getItem(proxyGpuStorageKey)==='true'}catch(_){}
   function saveProxyGpuPreference(value){proxyGpuPreference=!!value;try{localStorage.setItem(proxyGpuStorageKey,String(proxyGpuPreference));return true}catch(_){return false}}
-  let fonts = [{id:'msjh',label:'微軟正黑體'}], lutPresets = [], lutRenderer = null;
+  let fonts = [{id:'msjh',label:'微軟正黑體'}], usedFontIds = [], lutPresets = [], lutRenderer = null;
   const lutCanvas = $('preview-lut');
   // The outgoing layer is a separate media element: browser preview composites
   // both frames instead of fading through black during a dissolve.
@@ -148,7 +149,7 @@
   function inspectorHasFocus(){const root=$('inspector-content'),active=document.activeElement;return !!(active&&typeof root.contains==='function'&&root.contains(active)&&active.matches?.('input, select, textarea'))}
   function blurInspector(){if(inspectorHasFocus())document.activeElement.blur()}
 
-  function render() { if(!project)return; qualityTools?.refresh(); eventReview.refresh(); if(!nameDirty)$('project-name').value=project.name; $('project-format').textContent=`${project.width} × ${project.height} · ${project.fps} FPS`; $('undo').disabled=!project._can_undo; $('redo').disabled=!project._can_redo; stage.style.aspectRatio=`${project.width} / ${project.height}`; updateCropGuide(); renderLibrary(); renderTimeline(); renderSoloTracks(); renderInspector(); renderColorClips(); renderPreview(); if(analysisOwner&&!analysisUnsaved&&!analysisRunning&&!analysisSaveBusy&&analysisOwner.projectId===project._project_id){const saved=mFor(analysisOwner.mediaId)?.analysis||null;if(saved!==analysisResult){analysisResult=saved;analysisFresh=saved?'checking':null;if(saved)void checkAnalysisFreshness(analysisOwner,saved,analysisToken)}renderAnalysis()}if(checkpointCompared&&(checkpointCompared.projectId!==project._project_id||checkpointCompared.revision!==project._revision))invalidateCheckpointComparison('專案已有新修改，請重新比較。'); }
+  function render() { if(!project)return; qualityTools?.refresh(); eventReview.refresh(); if(!nameDirty)$('project-name').value=project.name; $('project-format').textContent=`${project.width} × ${project.height} · ${project.fps} FPS`; $('undo').disabled=!project._can_undo; $('redo').disabled=!project._can_redo; stage.style.aspectRatio=`${project.width} / ${project.height}`; updateCropGuide(); renderLibrary(); renderTimeline(); renderSoloTracks(); renderInspector(); renderColorClips(); textTrack.render(); renderPreview(); if(analysisOwner&&!analysisUnsaved&&!analysisRunning&&!analysisSaveBusy&&analysisOwner.projectId===project._project_id){const saved=mFor(analysisOwner.mediaId)?.analysis||null;if(saved!==analysisResult){analysisResult=saved;analysisFresh=saved?'checking':null;if(saved)void checkAnalysisFreshness(analysisOwner,saved,analysisToken)}renderAnalysis()}if(checkpointCompared&&(checkpointCompared.projectId!==project._project_id||checkpointCompared.revision!==project._revision))invalidateCheckpointComparison('專案已有新修改，請重新比較。'); }
   async function commitProjectName(announce=false){
     if(!project){notify('無法連線本機服務，尚未儲存',true);return false}
     if(nameSave){const ok=await nameSave;if(!ok)return false;return nameDirty?commitProjectName(announce):true}
@@ -385,7 +386,7 @@
     }catch(e){failure=e.message}finally{pendingActions--;analysisSaveBusy=false;if(analysisMatches(owner)){renderAnalysis();if(failure)setAnalysisStatus(failure,true)}else if(analysisOwner===owner&&failure){setAnalysisStatus('專案或素材已變更，候選尚未儲存；請放棄本次結果或回到原專案重試。',true)}}
   };
   $('analysis-discard').onclick=()=>{if((!analysisUnsaved&&!analysisRunning)||analysisSaveBusy)return;const wasRunning=analysisRunning,m=analysisOwner&&mFor(analysisOwner.mediaId);analysisToken++;analysisRunning=false;analysisJobId=null;analysisUnsaved=false;analysisResult=m?.analysis||null;analysisFresh=analysisResult?'checking':null;if(analysisResult)void checkAnalysisFreshness(analysisOwner,analysisResult,analysisToken);renderAnalysis();setAnalysisStatus(wasRunning?'已放棄等待；本機背景分析仍可能繼續執行。':'已放棄這次未儲存的候選。')};
-  window.addEventListener('beforeunload',event=>{if(analysisUnsaved||analysisRunning||analysisSaveBusy||screenDirty||nameDirty){event.preventDefault();event.returnValue=''}});
+  window.addEventListener('beforeunload',event=>{if(analysisUnsaved||analysisRunning||analysisSaveBusy||screenDirty||nameDirty||textTrack.hasDrafts()){event.preventDefault();event.returnValue=''}});
   $('folder-open').onclick=()=>{$('folder-status').textContent='';$('folder-dialog').showModal()};
   $('folder-browse').onclick=async()=>{try{const r=await api('/api/pick-folder',{initial_path:$('folder-path').value.trim(),purpose:'media'});if(!r.cancelled&&r.path)$('folder-path').value=r.path}catch(e){$('folder-status').textContent=e.message}};
   $('folder-submit').onclick=async()=>{const path=$('folder-path').value.trim();if(!path){$('folder-status').textContent='請選擇資料夾';return}$('folder-submit').disabled=true;$('folder-browse').disabled=true;$('folder-status').textContent='正在讀取本機資料夾…';pendingActions++;
@@ -398,7 +399,7 @@
     for(const c of clips){const media=mFor(c.media_id),button=document.createElement('button');button.type='button';button.className='color-clip'+(selected?.kind==='clip'&&selected.id===c.id?' selected':'');button.setAttribute('aria-pressed',String(selected?.kind==='clip'&&selected.id===c.id));button.innerHTML=`<strong>${esc(media.name)}</strong><span>${fmt(c.start)} · ${fmt(durationOf(c))}</span>`;button.onclick=()=>{pause();selected={kind:'clip',id:c.id};playhead=Math.max(0,Math.min(allDuration(),c.start+Math.min(.05,durationOf(c)/2)));renderTimeline();renderColorClips();renderInspector();renderPreview()};list.append(button)}
   }
   function renderTimeline(){const duration=allDuration();$('timeline-duration').textContent=fmt(duration);$('timeline-canvas').style.width=`${Math.max(800,(duration+10)*pixelsPerSecond)}px`;const ruler=$('ruler');ruler.replaceChildren();const step=pixelsPerSecond>=36?5:10;for(let t=0;t<=Math.max(duration+10,800/pixelsPerSecond);t+=step){const mark=document.createElement('div');mark.className='ruler-mark';mark.style.left=`${t*pixelsPerSecond}px`;mark.textContent=fmt(t);ruler.append(mark)}beatTools.render();for(const id of ['video-track','audio-track','text-track'])$(id).replaceChildren();for(const c of project.clips){const m=mFor(c.media_id);if(!m)continue;const track=m.type==='audio'?'audio':'video';makeClip(track,c,`${m.type==='audio'?'♫':'▶'} ${m.name}`,durationOf(c),c.start,'clip')}for(const t of project.texts.filter(t=>!t.binding_hidden))makeClip('text',t,`T ${t.needs_review?'⚠ ':''}${t.text}`,t.duration,t.start,'text');$('zoom-label').textContent=`${Math.round(pixelsPerSecond/18*100)}%`;positionPlayhead()}
-  function makeClip(track,item,label,duration,start,kind){const element=document.createElement('div');element.className=`clip ${track} ${selected?.kind===kind&&selected?.id===item.id?'selected':''}`;element.style.left=`${start*pixelsPerSecond}px`;element.style.width=`${Math.max(5,duration*pixelsPerSecond)}px`;element.title=`${label}\n開始 ${fmt(start)} · 長度 ${fmt(duration)}`;element.innerHTML=`<div class="clip-name">${esc(label)}</div><div class="clip-detail">${fmt(duration)}</div>`;element.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.stopPropagation();dragging=true;blurInspector();selected={kind,id:item.id};renderInspector();renderColorClips();document.querySelectorAll('.clip.selected').forEach(n=>n.classList.remove('selected'));element.classList.add('selected');const originX=e.clientX,original=start;let moved=false;element.setPointerCapture(e.pointerId);element.addEventListener('pointermove',move);element.addEventListener('pointerup',up,{once:true});element.addEventListener('pointercancel',()=>{dragging=false;renderTimeline()},{once:true});function move(ev){if(Math.abs(ev.clientX-originX)>3)moved=true;if(moved)element.style.left=`${nextStart(ev)*pixelsPerSecond}px`}function nextStart(ev){
+  function makeClip(track,item,label,duration,start,kind){const element=document.createElement('div');element.className=`clip ${track} ${selected?.kind===kind&&selected?.id===item.id?'selected':''}`;element.style.left=`${start*pixelsPerSecond}px`;element.style.width=`${Math.max(5,duration*pixelsPerSecond)}px`;element.title=`${label}\n開始 ${fmt(start)} · 長度 ${fmt(duration)}`;element.innerHTML=`<div class="clip-name">${esc(label)}</div><div class="clip-detail">${fmt(duration)}</div>`;element.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.stopPropagation();dragging=true;blurInspector();selected={kind,id:item.id};renderInspector();if(kind==='text')textTrack.select(item.id,false);renderColorClips();document.querySelectorAll('.clip.selected').forEach(n=>n.classList.remove('selected'));element.classList.add('selected');const originX=e.clientX,original=start;let moved=false;element.setPointerCapture(e.pointerId);element.addEventListener('pointermove',move);element.addEventListener('pointerup',up,{once:true});element.addEventListener('pointercancel',()=>{dragging=false;renderTimeline()},{once:true});function move(ev){if(Math.abs(ev.clientX-originX)>3)moved=true;if(moved)element.style.left=`${nextStart(ev)*pixelsPerSecond}px`}function nextStart(ev){
       const desired=Math.max(0,Math.round((original+(ev.clientX-originX)/pixelsPerSecond)*100)/100);
       return kind==='clip'?beatTools.nearest(desired,duration):desired;
     }async function up(ev){dragging=false;element.removeEventListener('pointermove',move);if(moved){const next=nextStart(ev);await act(kind==='clip'?{action:'update_clip',clip_id:item.id,changes:{start:next}}:{action:'update_text',text_id:item.id,changes:{start:next}})}else{playhead=Math.max(0,Math.min(allDuration(),original));positionPlayhead();renderPreview()}}});$(`${track}-track`).append(element);if(kind==='clip')audioFeatures.drawWaveform(element,mFor(item.media_id),item)}
@@ -615,7 +616,96 @@
     if (media?.type === 'video' && media.has_audio && /\.mp3$/i.test(media.path)) return false;
     return media?.type === 'image' || media?.type === 'video';
   }
-  function renderPreview(){if(!project)return;positionPlayhead();const visual=project.clips.filter(c=>{const m=mFor(c.media_id);return hasPreviewPicture(m)&&playhead>=c.start&&playhead<c.start+durationOf(c)}).sort((a,b)=>((a.track??0)-(b.track??0))||(a.start-b.start)).at(-1);reviewView?.frame(visual);
+  function previewVisual() {
+    return project.clips.filter(c => hasPreviewPicture(mFor(c.media_id)) &&
+      playhead >= c.start && playhead < c.start + durationOf(c))
+      .sort((a,b) => ((a.track??0)-(b.track??0)) || a.start-b.start).at(-1);
+  }
+  const textTrack = window.rideTextTrack.create({
+    project: () => project,
+    supported: () => editorCapabilities.text_animation,
+    styleBatchSupported: () => editorCapabilities.text_styles,
+    fonts: () => ({fonts, used:usedFontIds}),
+    selected: () => selected?.kind === 'text' ? selected.id : null,
+    format: fmt,
+    apply: act,
+    repaint: renderPreview,
+    playCue(text) {
+      pause();
+      const end = Math.min(allDuration(), text.start + text.duration);
+      if (text.start >= end) return;
+      selected = {kind:'text', id:text.id};
+      playhead = text.start;
+      cuePreviewEnd = end;
+      renderTimeline();
+      togglePlay();
+    },
+    stopCue() {
+      if (cuePreviewEnd !== null) pause();
+      renderPreview();
+    },
+    isCaption: text => text.text_role ? text.text_role === 'caption' :
+      (Boolean(text.binding) || 'needs_review' in text || text.y === undefined ||
+       Math.abs((text.x ?? .5) - .5) < .08 &&
+       (text.y >= .8 || Math.abs(text.y - .1) < 1e-7 &&
+        (text.size ?? 48) === 48 && (text.outline_width ?? 2) === 2)),
+    locate(text, sample = false) {
+      pause();
+      selected = {kind:'text', id:text.id};
+      playhead = text.start + (sample ? Math.min(.35, text.duration*.24) : 0);
+      renderTimeline();
+      renderInspector();
+      renderPreview();
+    },
+  });
+  const textGestures = window.createTextGestures(stage, {
+    enabled: () => activeWorkspace === 'edit' && !reviewView?.enabled && !playing,
+    current: textTrack.activeText,
+    change: textTrack.changeGeometry,
+    select(id) {
+      if ($('text-track-edit').contains(document.activeElement)) document.activeElement.blur();
+      selected = {kind:'text', id};
+      textTrack.selectOnCanvas(id);
+      renderTimeline();
+      renderInspector();
+    },
+  });
+  let lastCaptions = [];
+  let lastCaptionScale = -1;
+  function updatePreviewCaptions(layer,time) {
+    const active = project.texts.map(textTrack.previewText)
+      .filter(t => !t.binding_hidden && time >= t.start && time < t.start + t.duration);
+    const scale = stage.clientWidth / project.width;
+    const unchanged = scale === lastCaptionScale && active.length === lastCaptions.length &&
+      active.every((text, index) => text === lastCaptions[index]);
+    if (!unchanged) {
+      lastCaptions = active;
+      lastCaptionScale = scale;
+      layer.replaceChildren();
+    }
+    if (!unchanged) for (const txt of active) {
+      const el=document.createElement('div');el.className='preview-text-item';el.dataset.captionId=txt.id;el.textContent=txt.text;el.style.top=`${txt.y*100}%`;el.style.left=`${txt.x*100}%`;el.style.transform=`translate(${-txt.x*100}%, ${-txt.y*100}%)`;el.style.color=txt.color;const fontId=txt.font_id||'msjh';loadFont(fontId);el.style.fontFamily=`'LocalFont_${fontId}', 'Microsoft JhengHei', sans-serif`;el.style.fontWeight='normal';const stroke=(txt.outline_width??2)*scale;const col=txt.outline_color||'#000000';el.style.webkitTextStroke=`${stroke*2}px ${col}a6`;el.style.paintOrder='stroke fill';const shadowColor=txt.shadow_color||'#000000',shadowRgb=shadowColor.match(/[0-9a-f]{2}/gi)?.map(v=>parseInt(v,16))||[0,0,0],shadowAlpha=Number(txt.shadow_opacity??.6);const sx=Number(txt.shadow_offset_x??2),sy=Number(txt.shadow_offset_y??2),blur=Number(txt.shadow_blur??2),zeroOffset=sx===0&&sy===0;const mainShadow=`${sx*scale}px ${sy*scale}px ${blur*scale}px rgba(${shadowRgb.join(',')},${shadowAlpha})`,nextX=sx+(zeroOffset?2:Math.sign(sx)*2),nextY=sy+(zeroOffset?2:Math.sign(sy)*2),farShadow=`${nextX*scale}px ${nextY*scale}px ${(blur+1.5)*scale}px rgba(${shadowRgb.join(',')},${shadowAlpha*.75})`;el.style.textShadow=txt.shadow_enabled?(Number(txt.shadow_layers??1)===2?`${mainShadow}, ${farShadow}`:mainShadow):'none';const color=txt.box_color||'#000000',alpha=Number(txt.box_opacity??0);const rgb=color.match(/[0-9a-f]{2}/gi)?.map(v=>parseInt(v,16))||[0,0,0];el.style.backgroundColor=`rgba(${rgb.join(',')},${alpha})`;el.style.padding=alpha?`${6*scale}px`:'0';el.style.fontSize=`${Math.max(1,txt.size*stage.clientWidth/project.width)}px`;layer.append(el)}
+    active.forEach((text, index) => {
+      const element = layer.children[index];
+      if (!text.animation) {
+        if (!unchanged) element.style.opacity = text.opacity ?? 1;
+        return;
+      }
+      const frame = window.rideTextTrack.pose(text, time);
+      element.style.left = (frame.x * 100) + '%';
+      element.style.top = (frame.y * 100) + '%';
+      const x = -50 + (50 - text.x * 100) * frame.scale;
+      const y = -50 + (50 - text.y * 100) * frame.scale;
+      element.style.transformOrigin = '50% 50%';
+      element.style.transform = 'translate(' + x + '%, ' + y +
+        '%) rotate(' + frame.angle + 'deg) scale(' + frame.scale + ')';
+      element.style.opacity = frame.opacity;
+      element.style.clipPath = window.rideTextTrack.clipPath(frame);
+      element.dataset.captionScale = frame.scale;
+    });
+    textGestures.render();
+  }
+  function renderPreview(){if(!project)return;positionPlayhead();const visual=previewVisual();reviewView?.frame(visual);
     const m=visual&&mFor(visual.media_id);
     if(!playing||!visual||(held && held.target!==visual.id))releaseCut();
     if(!visual)lastPicture=null;
@@ -642,13 +732,32 @@
     const renderStatus=$('review-render-status');
     if(renderStatus.textContent!==lutMessage)renderStatus.textContent=lutMessage;
     renderStatus.hidden=!lutMessage;
-    audioFeatures.synchronize(playhead,playing,waitingForPreview,[visual?.id,dissolvePrevious?.id]);const layer=$('preview-text');layer.replaceChildren();for(const txt of project.texts.filter(t=>!t.binding_hidden&&playhead>=t.start&&playhead<t.start+t.duration)){const el=document.createElement('div');el.className='preview-text-item';el.textContent=txt.text;el.style.top=`${txt.y*100}%`;el.style.left=`${txt.x*100}%`;el.style.transform=`translate(${-txt.x*100}%, ${-txt.y*100}%)`;el.style.color=txt.color;const fontId=txt.font_id||'msjh';loadFont(fontId);el.style.fontFamily=`'LocalFont_${fontId}', 'Microsoft JhengHei', sans-serif`;el.style.fontWeight='normal';const scale=stage.clientWidth/project.width;const stroke=(txt.outline_width??2)*scale;const col=txt.outline_color||'#000000';el.style.webkitTextStroke=`${stroke*2}px ${col}a6`;el.style.paintOrder='stroke fill';const shadowColor=txt.shadow_color||'#000000',shadowRgb=shadowColor.match(/[0-9a-f]{2}/gi)?.map(v=>parseInt(v,16))||[0,0,0],shadowAlpha=Number(txt.shadow_opacity??.6);const sx=Number(txt.shadow_offset_x??2),sy=Number(txt.shadow_offset_y??2),blur=Number(txt.shadow_blur??2),zeroOffset=sx===0&&sy===0;const mainShadow=`${sx*scale}px ${sy*scale}px ${blur*scale}px rgba(${shadowRgb.join(',')},${shadowAlpha})`,nextX=sx+(zeroOffset?2:Math.sign(sx)*2),nextY=sy+(zeroOffset?2:Math.sign(sy)*2),farShadow=`${nextX*scale}px ${nextY*scale}px ${(blur+1.5)*scale}px rgba(${shadowRgb.join(',')},${shadowAlpha*.75})`;el.style.textShadow=txt.shadow_enabled?(Number(txt.shadow_layers??1)===2?`${mainShadow}, ${farShadow}`:mainShadow):'none';const color=txt.box_color||'#000000',alpha=Number(txt.box_opacity??0);const rgb=color.match(/[0-9a-f]{2}/gi)?.map(v=>parseInt(v,16))||[0,0,0];el.style.backgroundColor=`rgba(${rgb.join(',')},${alpha})`;el.style.padding=alpha?`${6*scale}px`:'0';el.style.fontSize=`${Math.max(1,txt.size*stage.clientWidth/project.width)}px`;layer.append(el)}$('preview-meta').textContent=lutMessage || (m?(m.type==='video'&&m.codec&&m.codec!=='h264'&&proxies.get(m.id)!=='ready'?(proxies.get(m.id)==='failed'?'預覽無法建立':'正在準備本機預覽…'):m.name):'—');}
-  function pause(){playing=false;cancelAnimationFrame(timer);video.pause();audio.pause();dissolveVideo.pause();audioFeatures.pauseAll();$('play').textContent='▶';$('play').setAttribute('aria-label','播放')}
-  function tick(now){if(!playing)return;if(waitingForPreview){lastTick=now;const visual=project.clips.filter(c=>mFor(c.media_id)?.type==='video'&&playhead>=c.start&&playhead<c.start+durationOf(c)).sort((a,b)=>(a.track??0)-(b.track??0)).at(-1);if(visual&&proxies.get(visual.media_id)==='failed'){pause();renderPreview();return}renderPreview();if(playing)timer=requestAnimationFrame(tick);return}const delta=Math.min((now-lastTick)/1000,.25);lastTick=now;playhead+=delta;if(playhead>=allDuration()){playhead=allDuration();pause()}renderPreview();if(playing)timer=requestAnimationFrame(tick)}
-  function togglePlay(){if(playing){pause();return}if(allDuration()<=0)return;if(playhead>=allDuration())playhead=0;playing=true;lastTick=performance.now();$('play').textContent='❚❚';$('play').setAttribute('aria-label','暫停');renderPreview();timer=requestAnimationFrame(tick)}
-  function seek(e){const rect=$('timeline-canvas').getBoundingClientRect();playhead=Math.max(0,Math.min(allDuration(),(e.clientX-rect.left)/pixelsPerSecond));renderPreview()}
+    audioFeatures.synchronize(playhead,playing,waitingForPreview,[visual?.id,dissolvePrevious?.id]);
+    updatePreviewCaptions($('preview-text'), playhead);
+    $('preview-meta').textContent=lutMessage || (m?(m.type==='video'&&m.codec&&m.codec!=='h264'&&proxies.get(m.id)!=='ready'?(proxies.get(m.id)==='failed'?'預覽無法建立':'正在準備本機預覽…'):m.name):'—');}
+  function pause(){playing=false;cuePreviewEnd=null;cancelAnimationFrame(timer);video.pause();audio.pause();dissolveVideo.pause();audioFeatures.pauseAll();$('play').textContent='▶';$('play').setAttribute('aria-label','播放')}
+  function tick(now) {
+    if (!playing) return;
+    if (waitingForPreview) {
+      lastTick = now;
+      const visual = previewVisual();
+      if (visual && proxies.get(visual.media_id) === 'failed') pause();
+    } else {
+      playhead += Math.min((now - lastTick) / 1000, .25);
+      lastTick = now;
+      const end = cuePreviewEnd ?? allDuration();
+      if (playhead >= end) {
+        playhead = cuePreviewEnd === null ? end : Math.max(0, end - .000001);
+        pause();
+      }
+    }
+    renderPreview();
+    if (playing) timer = requestAnimationFrame(tick);
+  }
+  function togglePlay(){if(playing){pause();renderPreview();return}if(allDuration()<=0)return;if(playhead>=allDuration())playhead=0;playing=true;lastTick=performance.now();$('play').textContent='❚❚';$('play').setAttribute('aria-label','暫停');renderPreview();timer=requestAnimationFrame(tick)}
+  function seek(e){if(cuePreviewEnd!==null)pause();const rect=$('timeline-canvas').getBoundingClientRect();playhead=Math.max(0,Math.min(allDuration(),(e.clientX-rect.left)/pixelsPerSecond));renderPreview()}
   $('ruler').addEventListener('pointerdown',seek);for(const track of document.querySelectorAll('.track'))track.addEventListener('pointerdown',seek);
-  $('play').onclick=togglePlay;$('go-start').onclick=()=>{playhead=0;renderPreview()};$('go-end').onclick=()=>{pause();playhead=allDuration();renderPreview()};
+  $('play').onclick=togglePlay;$('go-start').onclick=()=>{if(cuePreviewEnd!==null)pause();playhead=0;renderPreview()};$('go-end').onclick=()=>{pause();playhead=allDuration();renderPreview()};
   async function historyStep(action){if(await act({action})){selected=null;playhead=Math.min(playhead,allDuration());render();notify(action==='undo'?'已復原':'已重做')}}
   $('undo').onclick=()=>historyStep('undo');$('redo').onclick=()=>historyStep('redo');
   $('zoom-in').onclick=()=>{pixelsPerSecond=Math.min(80,pixelsPerSecond*1.25);renderTimeline()};$('zoom-out').onclick=()=>{pixelsPerSecond=Math.max(5,pixelsPerSecond/1.25);renderTimeline()};
@@ -656,11 +765,11 @@
     const at=beatTools.nearest(playhead,0,clip.start+.05,clip.start+durationOf(clip)-.05);
     if(await act({action:'split',clip_id:selected.id,at})){selected=null;render();notify('已分割片段')}};
   $('delete').onclick=async()=>{if(!selected){notify('請先選取片段',true);return}if(await act(selected.kind==='clip'?{action:'delete_clip',clip_id:selected.id}:{action:'delete_text',text_id:selected.id})){selected=null;render();notify('已移除片段')}};
-  $('add-text').onclick=async()=>{if(await act({action:'add_text',text:'輸入文字',start:playhead,duration:3})){const t=project.texts.at(-1);if(t)selected={kind:'text',id:t.id};render();notify('已加入文字，可在右側修改')}};
+  $('add-text').onclick=async()=>{if(await act({action:'add_text',text:'輸入文字',start:playhead,duration:3,text_role:'overlay'})){const t=project.texts.at(-1);if(t){selected={kind:'text',id:t.id};textTrack.select(t.id,false)}render();notify('已加入文字，可在右側修改')}};
   for(const tab of document.querySelectorAll('.tab'))tab.onclick=()=>{filter=tab.dataset.type;document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tab));renderLibrary()};
   async function showProjects(){if(analysisRunning||analysisSaveBusy||analysisUnsaved){const message=analysisRunning?'請等分析完成或放棄等待，再切換專案。':analysisSaveBusy?'候選正在儲存，完成後即可切換專案。':'請先儲存或放棄本次候選，再切換專案。';setAnalysisStatus(message,true);notify(message,true);return}if(screenDirty&&!await saveScreen())return;if(!await commitProjectName())return;try{const result=await api('/api/projects');const list=$('projects-list');list.replaceChildren();for(const item of result.projects){const row=document.createElement('div');row.className='project-row';const label=document.createElement('span');label.textContent=item.name+(item.current?'（目前專案）':'');label.title=item.name;row.append(label);if(!item.current&&!item.error){const open=document.createElement('button');open.type='button';open.className='button subtle';open.textContent='開啟';open.addEventListener('click',()=>switchProject({action:'open',id:item.id}));row.append(open)}list.append(row)}$('projects-name').value='';$('projects-name').placeholder='留空時自動命名';$('projects-error').textContent='';$('projects-dialog').showModal()}catch(e){notify(e.message,true)}}
   function adoptProject(next){pause();queued=null;spareVideo.onloadedmetadata=null;spareVideo.removeAttribute("src");spareVideo.load();lastPicture=null;releaseCut();clearScreen();audioFeatures.reset();project=next;nameDirty=false;selected=null;playhead=0;proxyGeneration++;proxies.clear();lutCache.clear();currentVideo='';currentAudio='';video.removeAttribute('src');audio.removeAttribute('src');render()}
-  async function switchProject(payload){$('projects-error').textContent='';pendingActions++;try{const result=await api('/api/projects',payload);adoptProject(result.project);$('projects-dialog').close();notify('已切換專案')}catch(e){$('projects-error').textContent=e.message}finally{pendingActions--}}
+  async function switchProject(payload){$('projects-error').textContent='';if(textTrack.hasDrafts()){$('projects-error').textContent='請先儲存文字軌正在編輯的內容。';return}pendingActions++;try{const result=await api('/api/projects',payload);adoptProject(result.project);$('projects-dialog').close();notify('已切換專案')}catch(e){$('projects-error').textContent=e.message}finally{pendingActions--}}
   $('projects-open').onclick=showProjects;$('project-new').onclick=()=>switchProject({action:'new',name:$('projects-name').value.trim()||'未命名專案'});$('project-copy').onclick=()=>{const name=$('projects-name').value.trim()||`${project.name.slice(0,97)} 副本`;switchProject({action:'save_as',name})};
   async function useProjectFile(action,path){
     if(!path){$('projects-error').textContent='請選擇或輸入專案檔案路徑';return}
@@ -882,8 +991,13 @@
     importTemplate:id=>importBundledAsset('/api/ride-templates/import',{id},'特效素材已加入素材庫')
   };
   continuousReview=window.createContinuousReview?.({getContext:()=>({projectId:project?._project_id,revision:project?._revision,media:screenProjectId===project?._project_id?mFor(screenMediaId):null}),request:api})||null;
-  api('/api/capabilities').then(c=>{eventReview.setEditorialSupported(c?.editorial_screening===true);editorCapabilities.portrait_reframe=c?.portrait_reframe===true;editorCapabilities.continuous_review=c?.continuous_review===true;editorCapabilities.caption_binding=c?.caption_binding===true;editorCapabilities.speech_captions=c?.speech_captions===true;editorCapabilities.quality_check=c?.quality_check===true;editorCapabilities.media_tags=c?.media_tags===true;editorCapabilities.public_assets=c?.public_assets===true;editorCapabilities.beat_markers=c?.beat_markers===true}).catch(()=>{}).finally(()=>{capabilityChecked=true;beatTools.setSupported(editorCapabilities.beat_markers);if(project)renderTimeline();$('screen-tags').disabled=!editorCapabilities.media_tags;$('screen-tags-hint').textContent=editorCapabilities.media_tags?'每行填一個標籤，例如場景、人物、活動或畫面狀態；依實際檢查結果標記。':'本機服務尚未支援分類標籤，重新啟動新版服務後即可使用。';document.querySelector('.quality-check').hidden=!editorCapabilities.quality_check;if(asrUI?.button)asrUI.button.disabled=!editorCapabilities.speech_captions;cropToggle.hidden=!editorCapabilities.portrait_reframe;sourceToolbar.hidden=!editorCapabilities.portrait_reframe;$('continuous-review').hidden=!editorCapabilities.continuous_review;updateCapabilityWarning();if(project){renderInspector();renderPreview()}});
-  api('/api/fonts').then(x=>{if(Array.isArray(x.fonts)&&x.fonts.length){fonts=x.fonts;if(project)renderInspector()}}).catch(()=>{});
+  api('/api/capabilities').then(c=>{eventReview.setEditorialSupported(c?.editorial_screening===true);editorCapabilities.portrait_reframe=c?.portrait_reframe===true;editorCapabilities.continuous_review=c?.continuous_review===true;editorCapabilities.caption_binding=c?.caption_binding===true;editorCapabilities.speech_captions=c?.speech_captions===true;editorCapabilities.quality_check=c?.quality_check===true;editorCapabilities.media_tags=c?.media_tags===true;editorCapabilities.public_assets=c?.public_assets===true;editorCapabilities.beat_markers=c?.beat_markers===true;editorCapabilities.output_rotation=c?.output_rotation===true;editorCapabilities.text_animation=c?.text_animation===true;editorCapabilities.text_styles=c?.text_styles===true}).catch(()=>{}).finally(()=>{capabilityChecked=true;beatTools.setSupported(editorCapabilities.beat_markers);if(project)renderTimeline();$('screen-tags').disabled=!editorCapabilities.media_tags;$('screen-tags-hint').textContent=editorCapabilities.media_tags?'每行填一個標籤，例如場景、人物、活動或畫面狀態；依實際檢查結果標記。':'本機服務尚未支援分類標籤，重新啟動新版服務後即可使用。';document.querySelector('.quality-check').hidden=!editorCapabilities.quality_check;if(asrUI?.button)asrUI.button.disabled=!editorCapabilities.speech_captions;cropToggle.hidden=!editorCapabilities.portrait_reframe;sourceToolbar.hidden=!editorCapabilities.portrait_reframe;$('continuous-review').hidden=!editorCapabilities.continuous_review;updateCapabilityWarning();textTrack.render();if(project){renderInspector();renderPreview()}});
+  api('/api/fonts').then(x=>{
+    if (Array.isArray(x.fonts) && x.fonts.length) fonts = x.fonts;
+    if (Array.isArray(x.used_font_ids)) usedFontIds = x.used_font_ids;
+    if (project) renderInspector();
+    textTrack.render();
+  }).catch(()=>{});
   api('/api/luts').then(x=>{if(Array.isArray(x.presets)){lutPresets=x.presets;if(project){renderInspector();renderPreview()}}}).catch(()=>{});
   reviewView = window.createReviewView({
     project:()=>project, time:()=>playhead, duration:allDuration, presets:()=>lutPresets,
@@ -900,5 +1014,5 @@
     }
     render();
   }).catch(e=>notify(`無法連線本機服務：${e.message}`,true));
-  setInterval(async()=>{if(!project||pendingActions||dragging||screenDirty||analysisUnsaved||document.activeElement?.matches('input,textarea,select')||document.querySelector('dialog[open]'))return;try{const fresh=await api('/api/project');if(!pendingActions&&!screenDirty&&!analysisUnsaved&&JSON.stringify(fresh)!==JSON.stringify(project)){if(fresh._project_id!==project._project_id){adoptProject(fresh)}else{project=fresh;syncScreenFields();render()}notify('已同步 AI 對專案的修改')}}catch(_){}},2500);
+  setInterval(async()=>{if(!project||pendingActions||dragging||textGestures.isDragging()||screenDirty||analysisUnsaved||document.activeElement?.matches('input,textarea,select')||document.querySelector('dialog[open]'))return;try{const fresh=await api('/api/project');if(!pendingActions&&!screenDirty&&!analysisUnsaved&&JSON.stringify(fresh)!==JSON.stringify(project)){if(fresh._project_id!==project._project_id){adoptProject(fresh)}else{project=fresh;syncScreenFields();render()}notify('已同步 AI 對專案的修改')}}catch(_){}},2500);
 })();

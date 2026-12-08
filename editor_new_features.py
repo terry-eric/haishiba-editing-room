@@ -71,7 +71,7 @@ def apply_transcription(b, request):
                'size':48,'color':'#ffffff','font_id':b.default_font(),'outline_width':0,'outline_color':'#000000',
                'box_color':'#000000','box_opacity':0,'shadow_enabled':True,'shadow_color':'#000000',
                'shadow_opacity':.9,'shadow_blur':3,'shadow_offset_x':2,'shadow_offset_y':2,'shadow_layers':2,
-               'needs_review':review}
+               'needs_review':review,'text_role':'caption'}
             index=seg.get('index')
             if review and type(index) is int and 0 <= index < len(original):
                 source=original[index]

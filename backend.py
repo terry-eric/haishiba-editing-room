@@ -20,8 +20,9 @@ import av
 from PIL import Image
 import master_grade
 from lut_support import load_cube, preset_list, stage_export_lut
-from font_styles import available_fonts, default_font, font_path
+from font_styles import available_fonts, default_font, font_path, used_font_ids
 from text_shadow import SHADOW_FIELDS, create_shadow
+from text_animation import append_animation, validate_animation
 from bundled_catalog import catalog, sound_path
 import ride_templates
 import ride_connection
@@ -57,6 +58,10 @@ DATA.mkdir(exist_ok=True)
 PROJECT_FILE = DATA / 'project.json'
 LOCK = threading.RLock()
 EXPORT = {'status': 'idle', 'progress': 0}
+TEXT_STYLE_FIELDS = (
+    'font_id', 'size', 'color', 'opacity', 'x', 'y',
+    'outline_width', 'outline_color', 'box_color', 'box_opacity', *SHADOW_FIELDS,
+)
 
 def fresh():
     return {'name': '我的影片', 'width': 720, 'height': 1280, 'fps': 30,
@@ -268,7 +273,7 @@ def import_spotdl_track(request):
                 if not text or end - start < .05 - 1e-9:
                     continue
                 cue = {'id': uid(), 'text': text, 'start': clip['start'] + start,
-                       'duration': max(.05, end - start), 'y': .85}
+                       'duration': max(.05, end - start), 'y': .85, 'text_role': 'caption'}
                 validate_text(cue)
                 lyrics.append(bind_text(cue, clip))
         if not previous or clip:
@@ -430,7 +435,7 @@ def subtitles(request):
         MANAGER.check(current)
         additions = []
         for cue in parsed['cues']:
-            item = dict(cue, id=uid())
+            item = dict(cue, id=uid(), text_role='caption')
             validate_text(item)
             additions.append(item)
         # Report newly introduced cross-overlaps without counting pre-existing
@@ -527,12 +532,22 @@ def validate_clip(c, m):
     validate_audio_options(c, m)
 
 def validate_text(t):
+    if 'animation' in t:
+        animation = validate_animation(t['animation'])
+        if animation is None:
+            del t['animation']
+        else:
+            t['animation'] = animation
+    if 'text_role' in t and t['text_role'] not in ('caption', 'overlay'):
+        raise ValueError('文字類型須為字幕或畫面文字')
     if not isinstance(t.get('text'), str) or not t['text'].strip() or len(t['text']) > 500: raise ValueError('文字需介於 1 到 500 字')
     t['start'] = num(t.get('start',0),0,86400,'開始時間')
     t['duration'] = num(t.get('duration',3),.05,3600,'文字長度')
     t['x'] = num(t.get('x',.5),0,1,'水平位置')
     t['y'] = num(t.get('y',.1),0,1,'垂直位置')
     t['size'] = int(num(t.get('size',48),8,300,'文字大小'))
+    if 'opacity' in t:
+        t['opacity'] = num(t['opacity'], 0, 1, '文字圖層不透明度')
     if not re.fullmatch(r'#[0-9a-fA-F]{6}',t.get('color','#ffffff')): raise ValueError('顏色需為 #RRGGBB')
     t.setdefault('color','#ffffff')
     t.setdefault('font_id',default_font())
@@ -687,7 +702,8 @@ def batch_actions(data):
     if not isinstance(data.get('project_id'), str) or type(data.get('revision')) is not int:
         raise ValueError('批次剪輯需要 project_id 和 revision')
     allowed = {'add_clip', 'update_clip', 'split', 'delete_clip', 'add_text', 'update_text',
-               'delete_text', 'update_texts_shadow', 'settings', 'beat_markers', 'global_grade'}
+               'delete_text', 'update_texts_shadow', 'update_text_animation', 'update_text_styles',
+               'settings', 'beat_markers', 'global_grade'}
     with LOCK:
         MANAGER.check(data)
         previous = PROJECT
@@ -716,6 +732,16 @@ def batch_actions(data):
             raise
         return {**MANAGER.view_meta(), 'applied': len(ops), 'created': created,
                 'elapsed_ms': round((time.perf_counter() - started) * 1000, 2)}
+
+
+def selected_texts(ids):
+    if not isinstance(ids, list) or not ids or any(not isinstance(value, str) for value in ids):
+        raise ValueError('請先勾選要變更的文字')
+    requested = set(ids)
+    texts = [text for text in PROJECT['texts'] if text['id'] in requested]
+    if len(texts) != len(requested):
+        raise ValueError('部分文字已不存在，請重新選取')
+    return texts
 
 
 def apply_edit(data):
@@ -763,17 +789,21 @@ def apply_edit(data):
         c=find(PROJECT['clips'],data.get('clip_id')); PROJECT['clips'].remove(c)
         PROJECT['texts']=remove_clip_bindings(PROJECT['texts'],c['id'])
     elif a == 'add_text':
-        t={k:data.get(k,default) for k,default in [('text',''),('start',0),('duration',3),('x',.5),('y',.1),('size',48),('color','#ffffff'),('font_id',default_font()),('outline_width',2),('outline_color','#000000'),('box_color','#000000'),('box_opacity',0),('shadow_enabled',False),('shadow_color','#000000'),('shadow_opacity',.6),('shadow_blur',2),('shadow_offset_x',2),('shadow_offset_y',2),('shadow_layers',1)]}; t['id']=uid(); validate_text(t); PROJECT['texts'].append(t)
+        t={k:data.get(k,default) for k,default in [('text',''),('start',0),('duration',3),('x',.5),('y',.1),('size',48),('color','#ffffff'),('font_id',default_font()),('outline_width',2),('outline_color','#000000'),('box_color','#000000'),('box_opacity',0),('shadow_enabled',False),('shadow_color','#000000'),('shadow_opacity',.6),('shadow_blur',2),('shadow_offset_x',2),('shadow_offset_y',2),('shadow_layers',1)]}
+        t['id'] = uid()
+        for key in ('text_role', 'animation', 'opacity'):
+            if key in data: t[key] = data[key]
+        validate_text(t)
         if data.get('bind_clip_id') is not None:
-            bound=bind_text(t,find(PROJECT['clips'],data['bind_clip_id']))
-            t.clear();t.update(bound)
+            t = bind_text(t,find(PROJECT['clips'],data['bind_clip_id']))
+        PROJECT['texts'].append(t)
     elif a == 'update_text':
         t=find(PROJECT['texts'],data.get('text_id')); changes=data.get('changes',{})
         if not isinstance(changes,dict): raise ValueError('字幕變更格式無效')
         if 'text' in changes and changes['text'] != t.get('text'):
             t.pop('uncertain_words',None)
             if t.get('needs_review'): t['review_reasons']=['文字已修改，請對照原音校對']
-        for key in ('text','start','duration','x','y','size','color','font_id','outline_width','outline_color','box_color','box_opacity','needs_review',*SHADOW_FIELDS):
+        for key in ('text','start','duration','needs_review','text_role','animation',*TEXT_STYLE_FIELDS):
             if key in changes: t[key]=changes[key]
         validate_text(t)
         if 'bind_clip_id' in changes:
@@ -783,6 +813,24 @@ def apply_edit(data):
         elif 'binding' in t and ('start' in changes or 'duration' in changes):
             updated=bind_text(t,find(PROJECT['clips'],t['binding']['clip_id']))
             t.clear();t.update(updated)
+    elif a == 'update_text_animation':
+        texts = selected_texts(data.get('text_ids'))
+        if 'animation' not in data:
+            raise ValueError('請提供動畫設定，或以 null 移除動畫')
+        animation = validate_animation(data['animation'])
+        for text in texts:
+            if animation is None:
+                text.pop('animation', None)
+            else:
+                text['animation'] = dict(animation)
+    elif a == 'update_text_styles':
+        texts = selected_texts(data.get('text_ids'))
+        changes = data.get('changes')
+        if not isinstance(changes, dict) or not changes or set(changes) - set(TEXT_STYLE_FIELDS):
+            raise ValueError('批次樣式只支援字型、外觀和畫面位置')
+        for text in texts:
+            text.update(changes)
+            validate_text(text)
     elif a == 'update_texts_shadow':
         changes=data.get('changes',{})
         auto=data.get('auto_contrast',False)
@@ -1006,12 +1054,19 @@ def render(p, output, options=None, _force_cpu=False):
         staged_fonts = {}
         for i,t in enumerate(visible_texts):
             t = dict(t)
-            filename=f'caption{i}.txt'; (Path(tmpdir.name)/filename).write_text(t['text'],encoding='utf-8')
             validate_text(t)
             if text_scale != 1:
                 for key in ('size', 'outline_width', 'shadow_blur', 'shadow_offset_x', 'shadow_offset_y'):
                     t[key] = round(t[key] * text_scale)
             font = font_path(t['font_id'])
+            if t.get('opacity') == 0:
+                continue
+            if t.get('animation') or t.get('opacity', 1) != 1:
+                t['size'] = max(1, t['size'])
+                current = append_animation(graph, current, t, i, tmpdir.name, font, f,
+                                           overlay_format, round(6*text_scale))
+                continue
+            filename=f'caption{i}.txt'; (Path(tmpdir.name)/filename).write_text(t['text'],encoding='utf-8')
             if font not in staged_fonts:
                 fontname = f'font{len(staged_fonts)}{font.suffix.lower()}'
                 shutil.copyfile(font, Path(tmpdir.name) / fontname)
@@ -1231,7 +1286,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True})
+            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})
@@ -1320,7 +1375,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/audio/separate/'):
             try: return self.respond(200,separation_status(path.rsplit('/',1)[1]))
             except ValueError as e: return self.respond(404,{'error':str(e)})
-        if path=='/api/fonts': return self.respond(200,{'fonts':available_fonts()})
+        if path=='/api/fonts':
+            fonts = available_fonts()
+            with LOCK:
+                active_texts = {'texts': list(PROJECT['texts'])}
+            return self.respond(200, {'fonts': fonts, 'used_font_ids': used_font_ids(DATA, fonts, active_texts)})
         if path=='/api/bundled-assets':
             try: return self.respond(200,catalog())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})

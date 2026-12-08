@@ -1,6 +1,7 @@
 """A restricted registry of local fonts shared by browser preview and rendering."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -29,6 +30,7 @@ _CANDIDATES = (
     ('mingliu', '細明體', 'mingliu.ttc'),
     ('arial', 'Arial', 'arial.ttf'),
     ('arial_bold', 'Arial Bold', 'arialbd.ttf'),
+    ('arial_black', 'Arial Black', 'ariblk.ttf'),
     ('arial_italic', 'Arial Italic', 'ariali.ttf'),
     ('arial_bold_italic', 'Arial Bold Italic', 'arialbi.ttf'),
     ('times', 'Times New Roman', 'times.ttf'),
@@ -43,6 +45,37 @@ def available_fonts():
              if (_FONT_DIR / name).is_file()]
     fonts.extend({'id': ident, 'label': label} for ident, label, path, _author, _source in _BUNDLED_FONTS if path.is_file())
     return fonts
+
+
+def used_font_ids(data_dir, available, current):
+    """Read font IDs only from saved projects and their checkpoints."""
+    registered = {font['id'] for font in available}
+    used = set()
+
+    def read(project):
+        if not isinstance(project, dict) or not isinstance(project.get('texts'), list):
+            return
+        for text in project['texts']:
+            if isinstance(text, dict):
+                font = text.get('font_id', 'msjh')
+                if isinstance(font, str) and font in registered:
+                    used.add(font)
+
+    read(current)
+    roots = (data_dir.glob('project.json'), (data_dir / 'projects').glob('*.json'),
+             (data_dir / 'checkpoints').glob('*/*.json'))
+    for entries in roots:
+        for path in entries:
+            try:
+                if not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+                    continue
+                item = json.loads(path.read_text(encoding='utf-8-sig'))
+            except (OSError, ValueError):
+                continue
+            read(item)
+            if isinstance(item, dict):
+                read(item.get('project'))
+    return [font['id'] for font in available if font['id'] in used]
 
 
 def available_bundled_fonts():

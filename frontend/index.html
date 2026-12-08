@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/transition-bank.css">
 <link rel="stylesheet" href="/footage-events.css">
   <link rel="stylesheet" href="/review-view.css?output=2">
+  <link rel="stylesheet" href="/text-track.css?v=4">
 </head>
 <body>
   <main id="review-view" hidden>
@@ -92,10 +93,126 @@
       <aside id="shared-inspector" class="panel inspector">
         <div class="panel-heading"><div><div class="eyebrow">PROPERTIES</div><h2 id="inspector-heading">屬性</h2></div></div>
         <div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>↖</span><strong>選取片段</strong><p>點選時間軸上的素材，調整時間與內容。</p></div></div>
+        <section id="text-track-panel" class="text-track-panel" aria-labelledby="text-track-heading" hidden>
+          <header>
+            <h3 id="text-track-heading">歌詞／文字軌</h3>
+            <button id="text-track-close" type="button" class="button subtle">回到屬性</button>
+          </header>
+          <p id="text-track-empty">時間軸還沒有文字。可用「T 文字」、SRT 或「音樂與歌詞」加入。</p>
+          <p class="field-hint">暫停後可在預覽上拖動文字，拉四角等比改字級。</p>
+          <div class="text-track-buttons" aria-label="批次選取">
+            <button id="text-track-select-captions" type="button" class="button subtle">全選歌詞／字幕</button>
+            <button id="text-track-select-all" type="button" class="button subtle">全選文字</button>
+            <button id="text-track-select-none" type="button" class="button subtle">取消勾選</button>
+            <span id="text-track-count" aria-live="polite"></span>
+          </div>
+          <ol id="text-track-list" class="text-track-list" aria-label="依時間排列的歌詞和文字"></ol>
+          <form id="text-track-edit" hidden>
+            <label for="text-track-content">文字內容</label>
+            <textarea id="text-track-content" maxlength="500" rows="2" required></textarea>
+            <label class="text-track-field" for="text-track-font">字型
+              <select id="text-track-font"></select>
+            </label>
+            <fieldset class="text-track-settings">
+              <legend>文字外觀</legend>
+              <label class="text-track-field">字級 px
+                <input name="size" data-text-style type="number" min="8" max="300" step="1" required>
+              </label>
+              <label class="text-track-field">字色
+                <input name="color" data-text-style type="color">
+              </label>
+              <label class="text-track-field">圖層不透明度 %
+                <input name="opacity" data-text-style data-percent type="number" min="0" max="100" step="any" required>
+              </label>
+            </fieldset>
+            <details>
+              <summary>位置與時間</summary>
+              <div class="text-track-settings">
+                <label class="text-track-field">水平位置 %
+                  <input name="x" data-text-style data-percent type="number" min="0" max="100" step="any" required>
+                </label>
+                <label class="text-track-field">垂直位置 %
+                  <input name="y" data-text-style data-percent type="number" min="0" max="100" step="any" required>
+                </label>
+                <label class="text-track-field">開始時間（秒）
+                  <input name="start" data-text-time type="number" min="0" max="86400" step="any" required>
+                </label>
+                <label class="text-track-field">持續時間（秒）
+                  <input name="duration" data-text-time type="number" min=".05" max="3600" step="any" required>
+                </label>
+              </div>
+            </details>
+            <details>
+              <summary>描邊、陰影與底色</summary>
+              <div class="text-track-settings">
+                <label class="text-track-field">描邊色<input name="outline_color" data-text-style type="color"></label>
+                <label class="text-track-field">描邊寬度 px<input name="outline_width" data-text-style type="number" min="0" max="20" step="1" required></label>
+                <label class="text-track-field">底色<input name="box_color" data-text-style type="color"></label>
+                <label class="text-track-field">底色不透明度 %<input name="box_opacity" data-text-style data-percent type="number" min="0" max="100" step="any" required></label>
+                <label><input name="shadow_enabled" data-text-style type="checkbox"> 啟用陰影</label>
+                <label class="text-track-field">陰影色<input name="shadow_color" data-text-style type="color"></label>
+                <label class="text-track-field">陰影不透明度 %<input name="shadow_opacity" data-text-style data-percent type="number" min="0" max="100" step="any" required></label>
+                <label class="text-track-field">陰影柔化 px<input name="shadow_blur" data-text-style type="number" min="0" max="20" step="any" required></label>
+                <label class="text-track-field">陰影水平偏移 px<input name="shadow_offset_x" data-text-style type="number" min="-30" max="30" step="any" required></label>
+                <label class="text-track-field">陰影垂直偏移 px<input name="shadow_offset_y" data-text-style type="number" min="-30" max="30" step="any" required></label>
+                <label class="text-track-field">陰影層數
+                  <select name="shadow_layers" data-text-style data-number>
+                    <option value="1">一層</option><option value="2">兩層</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+            <div class="text-track-buttons">
+              <button id="text-track-preview-line" type="button" class="button subtle">預覽這句</button>
+              <button id="text-track-save" class="button" type="submit">儲存這句</button>
+              <button id="text-track-copy-style" class="button subtle" type="button" disabled>複製本句樣式到勾選文字</button>
+            </div>
+          </form>
+          <details>
+            <summary>批次動畫</summary>
+            <form id="text-track-animation">
+              <label class="text-track-field">文字特效
+                <select id="text-track-preset" aria-describedby="text-track-preset-count"></select>
+              </label>
+              <p id="text-track-preset-count" class="field-hint"></p>
+              <div class="text-track-buttons">
+                <button id="text-track-trial" class="button" type="button">試播這句特效</button>
+                <button id="text-track-stop-trial" class="button subtle" type="button" hidden>結束試播</button>
+              </div>
+              <button id="text-track-load-preset" class="button subtle" type="button">載入預設參數</button>
+              <div class="text-track-poses">
+                <fieldset>
+                  <legend>開始</legend>
+                  <label>開始水平位移 %<input name="from_x" data-animation type="number" min="-100" max="100" step="any" required></label>
+                  <label>開始垂直位移 %<input name="from_y" data-animation type="number" min="-100" max="100" step="any" required></label>
+                  <label>開始縮放 %<input name="from_scale" data-animation type="number" min="10" max="400" step="any" required></label>
+                </fieldset>
+                <fieldset>
+                  <legend>結束</legend>
+                  <label>結束水平位移 %<input name="to_x" data-animation type="number" min="-100" max="100" step="any" required></label>
+                  <label>結束垂直位移 %<input name="to_y" data-animation type="number" min="-100" max="100" step="any" required></label>
+                  <label>結束縮放 %<input name="to_scale" data-animation type="number" min="10" max="400" step="any" required></label>
+                </fieldset>
+              </div>
+              <label class="text-track-field">動畫最高不透明度 %<input name="opacity" data-animation type="number" min="0" max="100" step="any" required></label>
+              <label class="text-track-field">淡入完成的時間 %<input name="fade_in" data-animation type="number" min="0" max="100" step="any" required></label>
+              <label class="text-track-field">移動與縮放完成的時間 %<input name="motion_end" data-animation type="number" min="2" max="100" step="any" required></label>
+              <label class="text-track-field">開始淡出的時間 %<input name="fade_start" data-animation type="number" min="0" max="100" step="any" required></label>
+              <p>以每句的長度計算。100% 表示全程維持不透明度。</p>
+              <p id="text-track-service-note" hidden>重新啟動本機剪輯室後即可儲存文字動畫。</p>
+              <fieldset id="text-track-animation-actions" class="text-track-buttons" disabled>
+                <button class="button" type="submit">套用至勾選文字</button>
+                <button id="text-track-clear-animation" class="button subtle" type="button">移除勾選文字的動畫</button>
+              </fieldset>
+              <button id="text-track-animate-line" class="button subtle" type="button">動畫只套用這一句</button>
+            </form>
+          </details>
+          <p id="text-track-status" role="status"></p>
+        </section>
       </aside>
     </section>
     <section id="shared-timeline" class="panel timeline-panel">
-      <div class="timeline-toolbar"><div><div class="eyebrow">YOUR STORY</div><h2>時間軸 <span id="timeline-duration">00:00.0</span></h2></div><div class="tools"><button id="undo" class="tool-button" title="復原（Ctrl+Z）" disabled>↶ <span>復原</span></button><button id="redo" class="tool-button" title="重做（Ctrl+Y）" disabled>↷ <span>重做</span></button><span class="tool-divider"></span><button id="split" class="tool-button" title="在播放頭分割">✂ <span>分割</span></button><button id="delete" class="tool-button" title="刪除選取片段">⌫ <span>刪除</span></button><span class="tool-divider"></span><button id="add-text" class="tool-button" title="加入文字">T <span>文字</span></button><button id="subtitle-open" class="tool-button" title="匯入或匯出 SRT 字幕">SRT <span>字幕</span></button><span class="tool-divider"></span><button id="zoom-out" class="tool-button" title="縮小">−</button><span id="zoom-label" class="zoom-label">100%</span><button id="zoom-in" class="tool-button" title="放大">＋</button></div></div>
+      <div class="timeline-toolbar"><div><div class="eyebrow">YOUR STORY</div><h2>時間軸 <span id="timeline-duration">00:00.0</span></h2></div><div class="tools"><button id="undo" class="tool-button" title="復原（Ctrl+Z）" disabled>↶ <span>復原</span></button><button id="redo" class="tool-button" title="重做（Ctrl+Y）" disabled>↷ <span>重做</span></button><span class="tool-divider"></span><button id="split" class="tool-button" title="在播放頭分割">✂ <span>分割</span></button><button id="delete" class="tool-button" title="刪除選取片段">⌫ <span>刪除</span></button><span class="tool-divider"></span><button id="add-text" class="tool-button" title="加入文字">T <span>文字</span></button><button id="text-track-open" type="button" class="tool-button" aria-controls="text-track-panel" aria-expanded="false">歌詞／文字軌</button><button id="subtitle-open" class="tool-button" title="匯入或匯出 SRT 字幕">SRT <span>字幕</span></button><span class="tool-divider"></span><button id="zoom-out" class="tool-button" title="縮小">−</button><span id="zoom-label" class="zoom-label">100%</span><button id="zoom-in" class="tool-button" title="放大">＋</button></div></div>
       <div class="timeline-body"><div class="track-labels"><div class="ruler-label">時間</div><div><span class="track-icon">▣</span> 影片</div><div><span class="track-icon">♫</span> 音訊</div><div><span class="track-icon">T</span> 文字</div></div><div id="timeline-scroll" class="timeline-scroll"><div id="timeline-canvas" class="timeline-canvas"><div id="ruler" class="ruler"></div><div id="video-track" class="track" data-track="video"></div><div id="audio-track" class="track" data-track="audio"></div><div id="text-track" class="track" data-track="text"></div><div id="playhead" class="playhead"><span></span></div></div></div></div>
       <div class="timeline-footer"><span><kbd>空白鍵</kbd> 播放 / 暫停</span><span><kbd>S</kbd> 分割</span><span>拖曳片段可調整位置</span><span id="notice" role="status"></span></div>
     </section>
@@ -236,7 +353,10 @@
   <script src="/public-assets.js"></script>
   <script src="/spotdl.js?search=1"></script>
   <script src="/footage-events.js"></script>
-  <script src="/app.js?output=2"></script>
+  <script src="/text-effect-presets.js?v=1"></script>
+  <script src="/text-track.js?v=5"></script>
+  <script src="/text-gestures.js?v=2"></script>
+  <script src="/app.js?preview-perf=1&output=3&text-track=5"></script>
   <script src="/project-luts.js"></script>
   <script src="/bundled-assets.js"></script>
   <script src="/transition-presets.js"></script>
