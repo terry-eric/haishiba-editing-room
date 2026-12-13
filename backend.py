@@ -17,6 +17,8 @@ from pathlib import Path
 from urllib.parse import urlparse, unquote, parse_qs, urlencode
 
 import av
+import incremental_export
+from export_video_reuse import picture_key, previous_picture, remember_picture, stream_copy_command
 from PIL import Image
 import gif_frames
 import studio_tools as studio
@@ -1159,15 +1161,44 @@ def cuda_scalable_source(m):
     except Exception:
         return False
 
-def render(p, output, options=None, _force_cpu=False):
-    global EXPORT
+def keyframe_alpha_filter(keys):
+    """Set clip opacity without evaluating each RGB channel for every pixel."""
+    if not keys:
+        return ''
+    if all(k['opacity'] == 1 for k in keys):
+        # geq replaces source alpha, even on transparent PNGs/GIFs. Discard
+        # it explicitly and keep the planar RGB format expected downstream.
+        return 'format=rgb24,format=gbrap,'
+    opacity = keyframe_expr(keys, 'opacity', 'T')
+    return f"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*({opacity})',"
+
+
+def motion_filter_args(project, options, cpu_count):
+    """Limit per-frame scale thread overhead for small animated NVENC exports."""
+    if (options['codec'] != 'h264_nvenc' or options.get('gpu_processing')
+            or (cpu_count or 0) < 12
+            or max(project['width'], project['height']) > 1280
+            or project['width'] * project['height'] > 1280 * 720
+            or max(options.get('output_width', 0), options.get('output_height', 0)) > 1280):
+        return []
+    animated = sum(any(k.get('zoom', 1) != 1 for k in (c.get('keyframes') or []))
+                   for c in project['clips'])
+    return ['-filter_complex_threads', '4'] if animated >= 2 else []
+
+
+def render(p, output, options=None, _force_cpu=False, _skip_reuse=False, _state=None):
+    state = EXPORT if _state is None else _state
     tmpdir=None
     resultdir=None
     use_gpu=False
+    reuse_source=None
     try:
         ffmpeg=ffmpeg_path(); total=duration(p)
         if total<=0: raise ValueError('時間軸沒有內容')
         options=options or resolve_export(str(output), {}, total, ffmpeg, *project_output_size(p))
+        story = p.get('quick_style')=='photo_story'
+        if story:
+            options=dict(options,quick_cuts=True,photo_story=True)
         tmpdir=tempfile.TemporaryDirectory(prefix='ride-editor-')
         # Render in a private directory on the destination volume, then link the
         # completed file into place. This preserves the no-overwrite guarantee,
@@ -1178,10 +1209,12 @@ def render(p, output, options=None, _force_cpu=False):
         clips=sorted(p['clips'],key=lambda c:(c['track'],c['start']))
         media={m['id']:m for m in p['media']}
         has_video=any(media[c['media_id']]['type']=='video' for c in clips)
+        if not options.get('quick_cuts'):
+            cmd += motion_filter_args(p, options, os.cpu_count())
         wants_gpu=bool(options.get('gpu_processing',False)) and has_video
         use_gpu=wants_gpu and not _force_cpu and cuda_available(ffmpeg)
         with LOCK:
-            EXPORT['acceleration']='gpu_preferred' if use_gpu else ('cpu_fallback' if wants_gpu else 'cpu')
+            state['acceleration']='gpu_preferred' if use_gpu else ('cpu_fallback' if wants_gpu else 'cpu')
         dissolves=dissolve_links(p)
         outgoing={link['previous_id']:link for link in dissolves.values()}
         for c in clips:
@@ -1212,9 +1245,24 @@ def render(p, output, options=None, _force_cpu=False):
         overlay_format=':format=yuv444' if raw_rgb else ''
         scale_format=':flags=lanczos' if raw_rgb else ''
         graph=[f'color=c=black:s={w}x{h}:r={f}:d={total}{canvas_format}[base]',f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silence]']
+        quick=False
+        if options.get('quick_cuts'):
+            import fast_cuts
+            quick=fast_cuts.eligible(clips,media,f,total,w,h,options)
+            if story and not quick:
+                raise ValueError('相片版需要連續全畫幅片段與相容的輸出設定，無法保留效果時不會自動省略。')
+            cmd += ['-filter_complex_threads','5'] if quick else motion_filter_args(p, options, os.cpu_count())
+            state['quick']=quick
+            if quick:
+                # A still is decoded once; shot() repeats its scaled frame locally.
+                for offset in reversed(range(len(cmd))):
+                    if cmd[offset]=='-loop':
+                        cmd[offset:offset+2]=['-threads','1']
+        shots={}
+        current='base'; audios=['[silence]']
+        audio_graph = [graph[1]]
         staged_luts = {}
         animation_delays = {}
-        current='base'; audios=['[silence]']
         for i,c in enumerate(clips):
             m=media[c['media_id']]; start=c['start']; source_length=c['out']-c['in']; length=clip_duration(c); speed=c['speed']
             if m['type']!='audio':
@@ -1231,7 +1279,7 @@ def render(p, output, options=None, _force_cpu=False):
                 if gif_frames.is_gif_media(m):
                     path = m['path']
                     if path not in animation_delays:
-                        animation_delays[path] = gif_frames.read_animation(gif_frames.local_file(path))[2]
+                        animation_delays[path] = (fast_cuts.animation(path) if quick else gif_frames.read_animation(gif_frames.local_file(path)))[2]
                     timing = gif_frames.trim_filter(animation_delays[path], c['in'], c['out']) + timing
                     rate = (f'fps={f}:round=up,tpad=stop_mode=clone:stop_duration={length:.10g},'
                             f'trim=duration={length:.10g}')
@@ -1241,30 +1289,32 @@ def render(p, output, options=None, _force_cpu=False):
                     fades += f'fade=t=in:st=0:d={c["video_fade_in"]:.10g}:color=black,'
                 if c['video_fade_out']:
                     fades += f'fade=t=out:st={length-c["video_fade_out"]:.10g}:d={c["video_fade_out"]:.10g}:color=black,'
-                dissolve = c.get('transition_in',0)
-                keys=c.get('keyframes',[])
-                opacity=keyframe_expr(keys,'opacity','T')
-                keyalpha=f"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*({opacity})'," if keys else ''
-                alpha = f'format=rgba,fade=t=in:st=0:d={dissolve:.10g}:alpha=1,' if dissolve else ''
-                finish = f'{fades}pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,{keyalpha}{alpha}setpts=PTS+{start}/TB[v{i}]'
-                if not lut_path or strength == 0:
-                    graph.append(base + ',' + finish)
-                elif strength == 1:
-                    graph.append(base + f',{lut_filter},' + finish)
+                if quick:
+                    shots[i]=fast_cuts.shot(i,c,m,timing,scaler,rate,fades,w,h,f,story)
                 else:
-                    graph.append(base + f',split=2[original{i}][grading{i}]')
-                    graph.append(f'[grading{i}]{lut_filter}[graded{i}]')
-                    graph.append(f'[original{i}][graded{i}]blend=all_expr=\'A*{1-strength:.9g}+B*{strength:.9g}\',' + finish)
-                xpos=f"({keyframe_expr(keys,'x',f'(t-{start:.10g})')})+({c['reframe_x']:.10g})"
-                ypos=f"({keyframe_expr(keys,'y',f'(t-{start:.10g})')})+({c['reframe_y']:.10g})"
-                layer=f'v{i}'
-                if any(k.get('zoom',1)!=1 for k in keys):
-                    factor=keyframe_expr(keys,'zoom',f'(t-{start:.10g})')
-                    graph.append(f"[v{i}]scale=w='max(2,2*round(iw*({factor})/2))':h='max(2,2*round(ih*({factor})/2))':eval=frame,setsar=1[scaled{i}]")
-                    layer=f'scaled{i}'
-                    xpos=f'({xpos})+(W-w)/(2*W)'
-                    ypos=f'({ypos})+(H-h)/(2*H)'
-                graph.append(f'[{current}][{layer}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'{overlay_format}[ov{i}]');current=f'ov{i}'
+                    dissolve = c.get('transition_in',0)
+                    keys=c.get('keyframes',[])
+                    keyalpha=keyframe_alpha_filter(keys)
+                    alpha = f'format=rgba,fade=t=in:st=0:d={dissolve:.10g}:alpha=1,' if dissolve else ''
+                    finish = f'{fades}pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,{keyalpha}{alpha}setpts=PTS+{start}/TB[v{i}]'
+                    if not lut_path or strength == 0:
+                        graph.append(base + ',' + finish)
+                    elif strength == 1:
+                        graph.append(base + f',{lut_filter},' + finish)
+                    else:
+                        graph.append(base + f',split=2[original{i}][grading{i}]')
+                        graph.append(f'[grading{i}]{lut_filter}[graded{i}]')
+                        graph.append(f'[original{i}][graded{i}]blend=all_expr=\'A*{1-strength:.9g}+B*{strength:.9g}\',' + finish)
+                    xpos=f"({keyframe_expr(keys,'x',f'(t-{start:.10g})')})+({c['reframe_x']:.10g})"
+                    ypos=f"({keyframe_expr(keys,'y',f'(t-{start:.10g})')})+({c['reframe_y']:.10g})"
+                    layer=f'v{i}'
+                    if any(k.get('zoom',1)!=1 for k in keys):
+                        factor=keyframe_expr(keys,'zoom',f'(t-{start:.10g})')
+                        graph.append(f"[v{i}]scale=w='max(2,2*round(iw*({factor})/2))':h='max(2,2*round(ih*({factor})/2))':eval=frame,setsar=1[scaled{i}]")
+                        layer=f'scaled{i}'
+                        xpos=f'({xpos})+(W-w)/(2*W)'
+                        ypos=f'({ypos})+(H-h)/(2*H)'
+                    graph.append(f'[{current}][{layer}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'{overlay_format}[ov{i}]');current=f'ov{i}'
             if m['has_audio'] and c['playback_mode']!='freeze':
                 delay=int(round(start*1000))
                 audio_fades = ''
@@ -1284,8 +1334,11 @@ def render(p, output, options=None, _force_cpu=False):
                 input_length=length if i in curve_audio_inputs else source_length
                 graph.append(f'[{audio_index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration={input_length},asetpts=PTS-STARTPTS,{audio_time}atrim=duration={length}{audio_processing}{audio_fades},volume={c.get("volume",1)},adelay={delay}|{delay}[a{i}]')
                 audios.append(f'[a{i}]')
-        current = master_grade.filter_nodes(p.get('global_grade', {}), graph, current,
-                                            tmpdir.name, stage_export_lut, staged_luts)
+                audio_graph.append(graph[-1])
+        if quick:
+            graph=[]
+            current='cutfilm'
+        current=master_grade.filter_nodes(p.get('global_grade',{}),graph,current,tmpdir.name,stage_export_lut,staged_luts)
         visible_texts=[t for t in p['texts'] if not t.get('binding_hidden')]
         staged_fonts = {}
         for i,t in enumerate(visible_texts):
@@ -1305,11 +1358,17 @@ def render(p, output, options=None, _force_cpu=False):
             filename=f'caption{i}.txt'; (Path(tmpdir.name)/filename).write_text(t['text'],encoding='utf-8')
             if font not in staged_fonts:
                 fontname = f'font{len(staged_fonts)}{font.suffix.lower()}'
-                shutil.copyfile(font, Path(tmpdir.name) / fontname)
+                if quick and re.fullmatch(r'[A-Za-z]:/[a-zA-Z0-9_./ -]+', font.as_posix()):
+                    fontname="'"+font.as_posix().replace(':',r'\:')+"'"
+                else:
+                    shutil.copyfile(font, Path(tmpdir.name) / fontname)
                 staged_fonts[font] = fontname
             fontname = staged_fonts[font]
             color='0x'+t['color'][1:]; end=t['start']+t['duration']
             outline='0x'+t['outline_color'][1:]; box='0x'+t['box_color'][1:]
+            if story:
+                current=fast_cuts.caption(graph,current,t,i,fontname,filename,text_scale)
+                continue
             if t['shadow_enabled'] and t['shadow_opacity'] > 0:
                 asset=f'shadow{i}.png'
                 metrics=create_shadow(t,font,Path(tmpdir.name)/asset)
@@ -1317,7 +1376,7 @@ def render(p, output, options=None, _force_cpu=False):
                 sx=t['shadow_offset_x']; sy=t['shadow_offset_y']
                 xexpr=f'(W-(w-{2*margin}))*{t["x"]}-{margin}+{sx}'
                 yexpr=f'(H-{height})*{t["y"]}-{margin}+{sy}'
-                graph.append(f'movie={asset},format=rgba[shadow_src{i}]')
+                graph.append(f'movie={asset}:dec_threads=1,format=rgba[shadow_src{i}]')
                 graph.append(f'[{current}][shadow_src{i}]overlay=x=\'{xexpr}\':y=\'{yexpr}\':eof_action=repeat:repeatlast=1:enable=\'between(t,{t["start"]},{end})\'{overlay_format}[shadow_out{i}]')
                 current=f'shadow_out{i}'
             graph.append(f'[{current}]drawtext=fontfile={fontname}:textfile={filename}:expansion=none:fontcolor={color}:fontsize={t["size"]}:x=(w-text_w)*{t["x"]}:y=(h-text_h)*{t["y"]}:borderw={t["outline_width"]}:bordercolor={outline}@0.65:box=1:boxcolor={box}@{t["box_opacity"]}:boxborderw={round(6*text_scale)}:enable=\'between(t,{t["start"]},{end})\'[text{i}]'); current=f'text{i}'
@@ -1341,39 +1400,85 @@ def render(p, output, options=None, _force_cpu=False):
         # Leave 4 dB of headroom before lossy encoding. Disable makeup gain and
         # compensate for lookahead so the mix stays aligned with picture.
         peak_limit = ',alimiter=limit=0.630957:level=0:latency=1' if options.get('limit_audio_peak') else ''
+        if quick and current=='cutfilm':
+            graph.append('[cutfilm]null[cutout]')
+            current='cutout'
         graph.append(''.join(audios)+f'amix=inputs={len(audios)}:duration=longest:normalize=0{peak_limit},atrim=duration={total}[audio]')
-        # File-based filtergraphs work with legacy FFmpeg and keep the generated
-        # timeline out of the Windows process command line.
-        (Path(tmpdir.name) / 'filters.txt').write_text(';'.join(graph), encoding='utf-8')
-        cmd += ['-filter_complex_script', 'filters.txt', '-map', f'[{current}]', '-map', '[audio]']
-        cmd += export_output_args(options) + ['-progress', 'pipe:1', '-nostats', str(staged)]
-        if os.name == 'nt' and len(subprocess.list2cmdline(cmd).encode('utf-16-le')) >= 32767 * 2:
-            raise ValueError('輸入路徑總長超過 Windows 匯出命令上限，請縮短素材所在的資料夾路徑。')
-        # Let FFmpeg write diagnostics independently while stdout streams progress.
-        # Reading a second pipe only after stdout closes can block both processes.
-        with tempfile.TemporaryFile(dir=tmpdir.name) as diagnostics:
-            with subprocess.Popen(cmd, cwd=tmpdir.name, stdout=subprocess.PIPE, stderr=diagnostics,
-                                  text=True, encoding='utf-8', errors='replace',
-                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
-                for line in proc.stdout:
-                    if line.startswith('out_time_us='):
-                        try:
-                            elapsed = int(line.split('=', 1)[1]) / 1_000_000
-                        except ValueError:
-                            continue
-                        with LOCK: EXPORT['progress'] = min(99, int(elapsed / options['duration'] * 100))
-                code = proc.wait()
-            if code:
-                diagnostics.seek(max(0, diagnostics.seek(0, os.SEEK_END) - 4096))
-                error = diagnostics.read().decode('utf-8', errors='replace')
-                raise RuntimeError('匯出失敗：' + error[-1000:])
+        audio_graph.append(graph[-1])
+        audio_nodes = set(audio_graph)
+        video_graph = [node for node in graph if node not in audio_nodes]
+        index = DATA / 'last-export-picture.json'
+        key = None if quick else picture_key(options, total, ffmpeg, clips, media, video_graph, tmpdir.name, export_output_args(options))
+        reuse_source = None if _skip_reuse else previous_picture(index, key)
+        input_args = cmd.copy()
+
+        partial = False
+        snapshot = None
+        with LOCK:
+            state.update(partial_export=False, reused_frames=0, reused_audio=False)
+            for field in ('render_range','rendered_frames','partial_fallback'):
+                state.pop(field,None)
+        try:
+            snapshot = incremental_export.snapshot(DATA,p,options,ffmpeg,total,clips,media,
+                                                  shots,audio_graph,tmpdir.name,font_path)
+            if snapshot and not _skip_reuse and reuse_source is None:
+                partial = incremental_export.attempt(snapshot,input_args,video_graph,shots,clips,
+                    current,Path(tmpdir.name),incremental_export.with_short_gops(export_output_args(options),f,total),staged,state)
+        except Exception as error:
+            # A stale index, incompatible GOP or failed sub-render must not block export.
+            state['partial_fallback'] = type(error).__name__
+            staged.unlink(missing_ok=True)
+        if not partial:
+            # File-based filtergraphs work with legacy FFmpeg and keep the generated
+            # timeline out of the Windows process command line.
+            if quick:
+                for part,nodes in [('shots',fast_cuts.join_graph(shots,f)),('sound',audio_graph)]:
+                    (Path(tmpdir.name)/(part+'.txt')).write_text(';'.join(nodes),encoding='utf-8')
+                    cmd += ['-filter_complex_script',part+'.txt']
+                graph=video_graph
+            (Path(tmpdir.name) / 'filters.txt').write_text(';'.join(graph), encoding='utf-8')
+            cmd += ['-filter_complex_script', 'filters.txt', '-map', f'[{current}]', '-map', '[audio]']
+            output_args=export_output_args(options)
+            if snapshot:
+                output_args=incremental_export.with_short_gops(output_args,f,total)
+            if quick and output_args[:2]==['-ss','0']:
+                output_args=output_args[2:]
+            cmd += output_args + ['-progress', 'pipe:1', '-nostats', str(staged)]
+            if reuse_source is not None:
+                args = export_output_args(options)
+                audio_args = ['-t', f'{options["duration"]:.9g}', *args[args.index('-c:a'):]]
+                cmd = stream_copy_command(input_args, reuse_source, audio_graph, tmpdir.name, audio_args, staged)
+            if os.name == 'nt' and len(subprocess.list2cmdline(cmd).encode('utf-16-le')) >= 32767 * 2:
+                raise ValueError('輸入路徑總長超過 Windows 匯出命令上限，請縮短素材所在的資料夾路徑。')
+            # Let FFmpeg write diagnostics independently while stdout streams progress.
+            # Reading a second pipe only after stdout closes can block both processes.
+            with tempfile.TemporaryFile(dir=tmpdir.name) as diagnostics:
+                with subprocess.Popen(cmd, cwd=tmpdir.name, stdout=subprocess.PIPE, stderr=diagnostics,
+                                      text=True, encoding='utf-8', errors='replace',
+                                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
+                    for line in proc.stdout:
+                        if line.startswith('out_time_us='):
+                            try:
+                                elapsed = int(line.split('=', 1)[1]) / 1_000_000
+                            except ValueError:
+                                continue
+                            with LOCK: state['progress'] = min(99, int(elapsed / options['duration'] * 100))
+                    code = proc.wait()
+                if code:
+                    diagnostics.seek(max(0, diagnostics.seek(0, os.SEEK_END) - 4096))
+                    error = diagnostics.read().decode('utf-8', errors='replace')
+                    raise RuntimeError('匯出失敗：' + error[-1000:])
         # Windows rename fails if the destination exists and also supports
         # local filesystems (such as exFAT) without hard links.
         if os.name=='nt': os.rename(staged,output)
         else: os.link(staged,output)
+        incremental_export.remember(snapshot,output)
+        if not quick:
+            remember_picture(index, key, output)
+        with LOCK: state['reused_picture'] = reuse_source is not None
         report={}
         if options.get('check_actual_audio'):
-            with LOCK: EXPORT.update(phase='checking_audio',progress=99)
+            with LOCK: state.update(phase='checking_audio',progress=99)
             try:
                 report['audio_check']=scan_export_audio(output,p,options['range_start'],options['duration'])
             except Exception as e:
@@ -1382,16 +1487,25 @@ def render(p, output, options=None, _force_cpu=False):
         if options.get('delivery_mb'):
             size=Path(output).stat().st_size
             report.update(delivery_bytes=size,over_limit=size>options['delivery_mb']*1000000)
-        with LOCK: EXPORT.update(status='completed',phase='done',progress=100,path=str(output),**report)
+        with LOCK: state.update(status='completed',phase='done',progress=100,path=str(output),**report)
     except Exception as e:
+        if p.get('quick_style')!='photo_story' and options and options.get('quick_cuts') and state.get('quick') and isinstance(e,RuntimeError):
+            if tmpdir: tmpdir.cleanup(); tmpdir=None
+            if resultdir: resultdir.cleanup(); resultdir=None
+            state['quick']=False
+            return render(p, output, dict(options,quick_cuts=False), _skip_reuse=True, _state=_state)
+        if reuse_source is not None and isinstance(e, RuntimeError):
+            if tmpdir: tmpdir.cleanup(); tmpdir=None
+            if resultdir: resultdir.cleanup(); resultdir=None
+            return render(p, output, options, _force_cpu=_force_cpu, _skip_reuse=True,_state=_state)
         if use_gpu and isinstance(e, RuntimeError):
             # A codec/profile, driver, or complex filter can reject CUDA even
             # after capability probing; rerun the complete timeline on CPU.
-            with LOCK: EXPORT.update(progress=0,acceleration='cpu_fallback')
+            with LOCK: state.update(progress=0,acceleration='cpu_fallback')
             if tmpdir: tmpdir.cleanup(); tmpdir=None
             if resultdir: resultdir.cleanup(); resultdir=None
-            return render(p, output, options, _force_cpu=True)
-        with LOCK: EXPORT.update(status='failed',error=str(e))
+            return render(p, output, options, _force_cpu=True,_state=_state)
+        with LOCK: state.update(status='failed',error=str(e))
     finally:
         if tmpdir: tmpdir.cleanup()
         if resultdir: resultdir.cleanup()
@@ -1405,6 +1519,8 @@ def start_export(path, request=None):
         if request and 'delivery_rotation' in request:
             p['output_rotation']=validate_output_rotation(request['delivery_rotation'])
         options=resolve_export(path, request, duration(p), ffmpeg_path(), *project_output_size(p))
+        if request and request.get('quick_cuts') is True:
+            options['quick_cuts'] = True
         if request and request.get('delivery_mb'):
             mb=num(request['delivery_mb'],1,100000,'交付容量')
             kb=options.get('bitrate_kbps')
@@ -1577,7 +1693,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'studio_review':True,'replace_clip_media':True,'gif_frame_edit':True,'gif_sheet_creation':True,'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
+            return self.respond(200,{'incremental_export':True,'studio_review':True,'replace_clip_media':True,'gif_frame_edit':True,'gif_sheet_creation':True,'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})
