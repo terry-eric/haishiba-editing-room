@@ -37,6 +37,14 @@ def preset_list():
                             'LUT 未修改'),
         })
     presets.extend(public_presets(PRESET_DIR))
+    personal = PRESET_DIR / 'personal'
+    for path in sorted(personal.rglob('*.cube')):
+        if not path.is_file() or not path.resolve().is_relative_to(personal.resolve()):
+            continue
+        group = path.parent.name if path.parent != personal else '自訂'
+        presets.append({'id': 'personal/' + path.relative_to(personal).as_posix(),
+                        'name': path.stem, 'group': '我的 LUT · ' + group,
+                        'path': str(path.resolve()), 'personal': True})
     return {'presets': presets}
 
 

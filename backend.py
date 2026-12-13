@@ -18,6 +18,8 @@ from urllib.parse import urlparse, unquote, parse_qs, urlencode
 
 import av
 from PIL import Image
+import gif_frames
+import studio_tools as studio
 import master_grade
 from lut_support import load_cube, preset_list, stage_export_lut
 from font_styles import available_fonts, default_font, font_path, used_font_ids
@@ -37,7 +39,7 @@ from subtitles import read_srt, write_srt
 import editor_new_features as new_features
 import public_assets as public_library
 import spotify_assets
-from subtitle_binding import (bind_text, unbind_text, validate_binding,
+from subtitle_binding import (bind_text, unbind_text, validate_binding, rebase_clip_bindings,
                               sync_clip_bindings, split_clip_bindings,
                               remove_clip_bindings, subtitle_boundary_warnings)
 from audio_features import validate_audio_options, processing_filters, waveform_status, start_separation, separation_status
@@ -45,7 +47,7 @@ from gpu_acceleration import cuda_available
 from preview_acceleration import render_proxy
 from event_service import Events, validate_media as validate_event_media
 from analysis_jobs import start_analysis, start_continuous_analysis, analysis_status, source_fingerprint, validate_saved_analysis
-from quality_check import scan_export_audio
+from quality_check import quality_preview_path, scan_export_audio
 from review_checkpoints import create_checkpoint, list_checkpoints, read_checkpoint, compare_checkpoint, delete_checkpoint
 from lut_sources import update_lut_source, validate_lut_sources
 from export_options import (capabilities as export_capabilities, resolve_export,
@@ -111,7 +113,14 @@ def view():
     return p
 
 def probe(path):
-    path = Path(path).expanduser().resolve(strict=True)
+    path = Path(path).expanduser()
+    if path.suffix.lower() in gif_frames.SUFFIXES:
+        path = gif_frames.local_file(path)
+        width, height, delays = gif_frames.read_animation(path)
+        return {'id': uid(), 'path': str(path), 'name': path.name, 'type': 'video',
+                'codec': 'gif' if path.suffix.lower() == '.gif' else 'apng', 'duration': sum(delays) / 1000,
+                'width': width, 'height': height, 'has_audio': False}
+    path = path.resolve(strict=True)
     if not path.is_file(): raise ValueError('請選擇本機檔案')
     extension = path.suffix.lower()
     if extension in {'.png', '.jpg', '.jpeg', '.webp'}:
@@ -182,8 +191,10 @@ def import_transition_layer(file, name, request):
         try:
             PROJECT['media'].append(media)
             PROJECT['clips'].append(clip)
+            studio.protect(backup,PROJECT)
             MANAGER.record(backup, PROJECT)
             save()
+            studio.record(sys.modules[__name__],backup,'轉場','API')
         except Exception:
             PROJECT = backup
             MANAGER.restore(history)
@@ -405,9 +416,11 @@ def checkpoint_action(request):
             restored, missing = validate_imported_project(snapshot['project'], rename_import=False)
             backup, history = copy.deepcopy(PROJECT), MANAGER.capture()
             try:
+                studio.protect(backup,restored)
                 PROJECT = restored
                 save()
                 MANAGER.record(backup, PROJECT)
+                studio.record(sys.modules[__name__],backup,'還原檢查點','版本')
             except Exception:
                 PROJECT = backup
                 MANAGER.restore(history)
@@ -587,6 +600,7 @@ def validate_text(t):
 def validate_imported_project(project, *, rename_import=True):
     """Validate a detached copy before it can become the active project."""
     p = copy.deepcopy(project)
+    studio.validate(p)
     if 'global_grade' in p:
         p['global_grade'] = master_grade.validate(p['global_grade'])
     if 'output_rotation' in p:
@@ -719,7 +733,7 @@ def batch_actions(data):
         raise ValueError('每批請提供 1 至 500 個時間軸操作')
     if not isinstance(data.get('project_id'), str) or type(data.get('revision')) is not int:
         raise ValueError('批次剪輯需要 project_id 和 revision')
-    allowed = {'add_clip', 'update_clip', 'split', 'delete_clip', 'add_text', 'update_text',
+    allowed = {'add_clip', 'update_clip', 'replace_clip_media', 'split', 'delete_clip', 'add_text', 'update_text',
                'delete_text', 'update_texts_shadow', 'update_text_animation', 'update_text_styles',
                'settings', 'beat_markers', 'global_grade'}
     with LOCK:
@@ -742,14 +756,34 @@ def batch_actions(data):
                 except (ValueError, TypeError, KeyError) as exc:
                     raise ValueError(f'第 {index + 1} 項：{exc}') from exc
             dissolve_links(PROJECT)
+            studio.protect(previous,PROJECT)
             MANAGER.record(previous, PROJECT)
             save()
+            studio.record(sys.modules[__name__],previous,f'批次 {len(ops)} 項','批次 API')
         except Exception:
             PROJECT = previous
             MANAGER.restore(history)
             raise
         return {**MANAGER.view_meta(), 'applied': len(ops), 'created': created,
                 'elapsed_ms': round((time.perf_counter() - started) * 1000, 2)}
+
+
+def swap_clip_media(clip, alternate, source_start):
+    original = find(PROJECT['media'], clip['media_id'])
+    if original['type'] not in ('video', 'image') or original['type'] != alternate['type']:
+        raise ValueError('請選擇同類型的影片或圖片')
+    source_start = num(source_start, 0, alternate['duration'], '新素材起點')
+    source_end = source_start + (clip['out'] - clip['in'])
+    if source_end > alternate['duration'] + 1e-7:
+        raise ValueError('新素材在指定入點後不夠長，請提早入點或更換素材')
+    path = Path(alternate['path'])
+    assert_local_path(path)
+    if not path.is_file():
+        raise ValueError('找不到新素材檔')
+    old_clip = dict(clip)
+    clip.update(media_id=alternate['id'], **{'in':source_start, 'out':min(source_end, alternate['duration'])})
+    validate_clip(clip, alternate)
+    PROJECT['texts'] = rebase_clip_bindings(PROJECT['texts'], old_clip, clip, alternate['duration'])
 
 
 def selected_texts(ids):
@@ -773,6 +807,7 @@ def apply_edit(data):
         c = {'id':uid(), 'media_id':m['id'], 'start':data.get('start', 0 if m['type']=='audio' else last),
              'in':data.get('in',0), 'out':data.get('out',min(m['duration'],5) if m['type']=='image' else m['duration']),
              'track':data.get('track',1 if m['type']=='audio' else 0), 'rotation':data.get('rotation',0), 'volume':data.get('volume',1)}
+        if 'keyframes' in data: c['keyframes']=data['keyframes']
         validate_clip(c,m); PROJECT['clips'].append(c)
     elif a == 'update_clip':
         c=find(PROJECT['clips'],data.get('clip_id')); changes=data.get('changes',{})
@@ -803,6 +838,10 @@ def apply_edit(data):
             c[f'{prefix}_fade_out']=0; new[f'{prefix}_fade_in']=0
         PROJECT['clips'].append(new)
         PROJECT['texts']=split_clip_bindings(PROJECT['texts'],old_clip,c,new,uid)
+    elif a == 'replace_clip_media':
+        clip = find(PROJECT['clips'], data.get('clip_id'))
+        alternate = find(PROJECT['media'], data.get('media_id'))
+        swap_clip_media(clip, alternate, data.get('source_start', 0))
     elif a == 'delete_clip':
         c=find(PROJECT['clips'],data.get('clip_id')); PROJECT['clips'].remove(c)
         PROJECT['texts']=remove_clip_bindings(PROJECT['texts'],c['id'])
@@ -879,6 +918,7 @@ def apply_edit(data):
                 validate_text(t)
     elif a == 'delete_text':
         t=find(PROJECT['texts'],data.get('text_id')); PROJECT['texts'].remove(t)
+    elif a == 'studio': studio.edit(sys.modules[__name__],data)
     elif a == 'global_grade':
         changes = data.get('changes')
         if not isinstance(changes, dict):
@@ -906,6 +946,10 @@ def apply_edit(data):
 
 def action(data):
     global PROJECT
+    if data.get('action') == 'edit_gif':
+        return edit_gif(data)
+    if data.get('action') == 'create_gif_from_sheet':
+        return create_gif_from_sheet(data)
     with LOCK:
         MANAGER.check(data)
         backup = copy.deepcopy(PROJECT)
@@ -913,14 +957,170 @@ def action(data):
         try:
             a = data.get('action')
             apply_edit(data)
+            if a not in ('undo','redo'): studio.protect(backup,PROJECT)
             dissolve_links(PROJECT)
             save()
             if a not in ('undo','redo'): MANAGER.record(backup, PROJECT)
+            studio.record(sys.modules[__name__],backup,data.get('op',a) if a=='studio' else a,
+                          '介面' if data.get('_source')=='ui' else 'API')
             return {'project':view()}
         except Exception:
             PROJECT=backup
             MANAGER.restore(history)
             raise
+
+def gif_clip(clip_id):
+    clip = find(PROJECT['clips'], clip_id)
+    media = find(PROJECT['media'], clip['media_id'])
+    if not gif_frames.is_gif_media(media):
+        raise ValueError('請選取時間軸上的 GIF 片段')
+    return clip, media
+
+
+def create_gif_from_sheet(data):
+    global PROJECT
+    add_to_timeline = data.get('add_to_timeline', False)
+    if type(add_to_timeline) is not bool:
+        raise ValueError('是否加入時間軸必須為布林值')
+    with LOCK:
+        MANAGER.check(data)
+        guard = {'project_id': MANAGER.current_id, 'revision': MANAGER.revision}
+        media = find(PROJECT['media'], data.get('media_id'))
+        if media['type'] != 'image':
+            raise ValueError('請選取素材庫的一張格線圖片')
+        source = gif_frames.local_file(media['path'])
+        name = Path(media['name']).stem
+    stamp = gif_frames.fingerprint(source)
+    frames, delays = gif_frames.sheet_frames(
+        source, data.get('columns', 3), data.get('rows', 2),
+        data.get('margin', 4), data.get('durations_ms', 150))
+    folder = DATA / 'gif-edits'
+    folder.mkdir(exist_ok=True)
+    target = folder / f'{uuid.uuid4().hex}.gif'
+    committed = False
+    try:
+        gif_frames.write_gif(frames, delays, target)
+        if gif_frames.read_animation(target)[2] != delays or gif_frames.fingerprint(source) != stamp:
+            raise ValueError('輸出的 GIF 時序與設定不同，或原圖已變更')
+        created = probe(target)
+        created['name'] = name + '.gif'
+        with LOCK:
+            MANAGER.check(guard)
+            backup, history = copy.deepcopy(PROJECT), MANAGER.capture()
+            try:
+                PROJECT['media'].append(created)
+                if add_to_timeline:
+                    clip_request = {'action': 'add_clip', 'media_id': created['id']}
+                    if data.get('start') is not None:
+                        clip_request['start'] = data['start']
+                    apply_edit(clip_request)
+                    dissolve_links(PROJECT)
+                studio.protect(backup,PROJECT)
+                save()
+                committed = True
+                MANAGER.record(backup, PROJECT)
+                studio.record(sys.modules[__name__],backup,data.get('action','GIF'),'GIF')
+            except Exception:
+                PROJECT = backup
+                MANAGER.restore(history)
+                raise
+            return {'project': view(), 'media': copy.deepcopy(created), 'delays': delays}
+    finally:
+        if not committed:
+            target.unlink(missing_ok=True)
+
+
+def gif_clip_details(clip_id):
+    with LOCK:
+        clip, media = gif_clip(clip_id)
+        path = gif_frames.local_file(media['path'])
+        result = {'media_id': media['id'], 'name': media['name'], 'in': clip['in'], 'out': clip['out']}
+    stamp = gif_frames.fingerprint(path)
+    _, _, delays = gif_frames.read_animation(path)
+    if gif_frames.fingerprint(path) != stamp:
+        raise ValueError('GIF 原檔在讀取時已變更，請重新開啟逐格編輯')
+    return {**result, 'stamp': stamp, 'delays': delays}
+
+
+def edit_gif(data):
+    global PROJECT
+    clip_id = data.get('clip_id')
+    with LOCK:
+        MANAGER.check(data)
+        guard = {'project_id': MANAGER.current_id, 'revision': MANAGER.revision}
+        clip, media = gif_clip(clip_id)
+        if media['id'] != data.get('media_id'):
+            raise ProjectConflict('GIF 片段已變更，請重新開啟逐格編輯')
+        source = gif_frames.local_file(media['path'])
+        original_clip, original_media = copy.deepcopy(clip), copy.deepcopy(media)
+        image_media = {entry['id']: entry['path'] for entry in PROJECT['media'] if entry['type'] == 'image'}
+
+    stamp = data.get('stamp')
+    if gif_frames.fingerprint(source) != stamp:
+        raise ProjectConflict('GIF 原檔已變更，請重新開啟逐格編輯')
+    width, height, delays = gif_frames.read_animation(source)
+    plan = gif_frames.validate_plan(data.get('frames'), delays, width, height)
+    if len(plan) == len(delays) and all('image_id' not in item and item['duration_ms'] == delay
+                                       for item, delay in zip(plan, delays)):
+        with LOCK:
+            MANAGER.check(guard)
+            return {'project': view()}
+    images = {}
+    for item in plan:
+        if 'image_id' in item:
+            ident = item['image_id']
+            if ident not in image_media:
+                raise ValueError('請選擇素材庫中的圖片')
+            images[ident] = gif_frames.local_file(image_media[ident])
+    remap = gif_frames.time_mapper(delays, plan)
+    folder = DATA / 'gif-edits'
+    folder.mkdir(exist_ok=True)
+    target = folder / f'{uuid.uuid4().hex}.apng'
+    committed = False
+    try:
+        gif_frames.write_animation(source, plan, images, (width, height), target)
+        if gif_frames.fingerprint(source) != stamp:
+            raise ProjectConflict('GIF 原檔已變更，請重新開啟逐格編輯')
+        updated_media = probe(target)
+        updated_media['name'] = original_media['name']
+        if abs(updated_media['duration'] - remap(sum(delays) / 1000)) > 1e-6:
+            raise ValueError('儲存的 GIF 片長與逐格設定不同')
+        updated_clip = {**original_clip, 'media_id': updated_media['id'],
+                        'in': remap(original_clip['in']), 'out': remap(original_clip['out'])}
+        if original_clip.get('speed_curve'):
+            updated_clip['speed_curve'] = [
+                {**point, 'time': remap(original_clip['in'] + point['time']) - updated_clip['in']}
+                for point in original_clip['speed_curve']
+            ]
+        validate_clip(updated_clip, updated_media)
+
+        with LOCK:
+            MANAGER.check(guard)
+            backup, history = copy.deepcopy(PROJECT), MANAGER.capture()
+            try:
+                PROJECT['media'].append(updated_media)
+                find(PROJECT['clips'], clip_id).update(updated_clip)
+                for text in PROJECT['texts']:
+                    binding = text.get('binding', {})
+                    if binding.get('clip_id') == clip_id and binding.get('kind') == 'source':
+                        for key in ('source_start', 'source_end'):
+                            binding[key] = remap(binding[key])
+                PROJECT['texts'] = sync_clip_bindings(PROJECT['texts'], original_clip, updated_clip)
+                dissolve_links(PROJECT)
+                studio.protect(backup,PROJECT)
+                save()
+                committed = True
+                MANAGER.record(backup, PROJECT)
+                studio.record(sys.modules[__name__],backup,data.get('action','GIF'),'GIF')
+            except Exception:
+                PROJECT = backup
+                MANAGER.restore(history)
+                raise
+            return {'project': view()}
+    finally:
+        if not committed:
+            target.unlink(missing_ok=True)
+
 
 def ffmpeg_path():
     custom=os.environ.get('FFMPEG_PATH')
@@ -988,7 +1188,9 @@ def render(p, output, options=None, _force_cpu=False):
             m=media[c['media_id']]
             validate_clip(c,m)  # Add defaults to legacy project copies and reject invalid state.
             if not Path(m['path']).is_file(): raise ValueError('找不到素材：'+m['name'])
-            if m['type']=='image': cmd += ['-loop','1','-framerate',str(p['fps']),'-t',str(c['out']-c['in']),'-i',m['path']]
+            if gif_frames.is_gif_media(m):
+                cmd += ['-i', m['path']]
+            elif m['type']=='image': cmd += ['-loop','1','-framerate',str(p['fps']),'-t',str(c['out']-c['in']),'-i',m['path']]
             else:
                 # Software output preserves FFmpeg's autorotation before CPU filters.
                 if use_gpu and m['type']=='video' and m.get('codec') in ('h264','hevc'):
@@ -1011,6 +1213,7 @@ def render(p, output, options=None, _force_cpu=False):
         scale_format=':flags=lanczos' if raw_rgb else ''
         graph=[f'color=c=black:s={w}x{h}:r={f}:d={total}{canvas_format}[base]',f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silence]']
         staged_luts = {}
+        animation_delays = {}
         current='base'; audios=['[silence]']
         for i,c in enumerate(clips):
             m=media[c['media_id']]; start=c['start']; source_length=c['out']-c['in']; length=clip_duration(c); speed=c['speed']
@@ -1024,7 +1227,15 @@ def render(p, output, options=None, _force_cpu=False):
                 retime=f"setpts='({curve_pts_expr(c['speed_curve'])})/TB'" if c.get('speed_curve') else f'setpts=(PTS-STARTPTS)/{1 if c["playback_mode"]=="freeze" else speed:.10g}'
                 scaler = (f'format=yuv420p,hwupload_cuda,scale_cuda={w}:{h}:force_original_aspect_ratio=decrease,hwdownload,format=yuv420p'
                           if use_gpu and m['type']=='video' and cuda_scalable_source(m) else f'scale={w}:{h}:force_original_aspect_ratio=decrease{scale_format}{canvas_format}')
-                base = f'[{i}:v]{timing}{rotate}{scaler},setsar=1,{retime},fps={f},eq=brightness={c["brightness"]:.10g}:contrast={c["contrast"]:.10g}:saturation={c["saturation"]:.10g}'
+                rate = f'fps={f}'
+                if gif_frames.is_gif_media(m):
+                    path = m['path']
+                    if path not in animation_delays:
+                        animation_delays[path] = gif_frames.read_animation(gif_frames.local_file(path))[2]
+                    timing = gif_frames.trim_filter(animation_delays[path], c['in'], c['out']) + timing
+                    rate = (f'fps={f}:round=up,tpad=stop_mode=clone:stop_duration={length:.10g},'
+                            f'trim=duration={length:.10g}')
+                base = f'[{i}:v]{timing}{rotate}{scaler},setsar=1,{retime},{rate},eq=brightness={c["brightness"]:.10g}:contrast={c["contrast"]:.10g}:saturation={c["saturation"]:.10g}'
                 fades = ''
                 if c['video_fade_in']:
                     fades += f'fade=t=in:st=0:d={c["video_fade_in"]:.10g}:color=black,'
@@ -1046,7 +1257,14 @@ def render(p, output, options=None, _force_cpu=False):
                     graph.append(f'[original{i}][graded{i}]blend=all_expr=\'A*{1-strength:.9g}+B*{strength:.9g}\',' + finish)
                 xpos=f"({keyframe_expr(keys,'x',f'(t-{start:.10g})')})+({c['reframe_x']:.10g})"
                 ypos=f"({keyframe_expr(keys,'y',f'(t-{start:.10g})')})+({c['reframe_y']:.10g})"
-                graph.append(f'[{current}][v{i}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'{overlay_format}[ov{i}]');current=f'ov{i}'
+                layer=f'v{i}'
+                if any(k.get('zoom',1)!=1 for k in keys):
+                    factor=keyframe_expr(keys,'zoom',f'(t-{start:.10g})')
+                    graph.append(f"[v{i}]scale=w='max(2,2*round(iw*({factor})/2))':h='max(2,2*round(ih*({factor})/2))':eval=frame,setsar=1[scaled{i}]")
+                    layer=f'scaled{i}'
+                    xpos=f'({xpos})+(W-w)/(2*W)'
+                    ypos=f'({ypos})+(H-h)/(2*H)'
+                graph.append(f'[{current}][{layer}]overlay=x=\'W*({xpos})\':y=\'H*({ypos})\':eof_action=pass:repeatlast=0:enable=\'between(t,{start},{start+length})\'{overlay_format}[ov{i}]');current=f'ov{i}'
             if m['has_audio'] and c['playback_mode']!='freeze':
                 delay=int(round(start*1000))
                 audio_fades = ''
@@ -1120,7 +1338,10 @@ def render(p, output, options=None, _force_cpu=False):
             else:
                 graph.append(f'[{current}]scale={output_width}:{output_height}:force_original_aspect_ratio=decrease:force_divisible_by=2{scale_format},pad={output_width}:{output_height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[export_scaled]')
             current='export_scaled'
-        graph.append(''.join(audios)+f'amix=inputs={len(audios)}:duration=longest:normalize=0,atrim=duration={total}[audio]')
+        # Leave 4 dB of headroom before lossy encoding. Disable makeup gain and
+        # compensate for lookahead so the mix stays aligned with picture.
+        peak_limit = ',alimiter=limit=0.630957:level=0:latency=1' if options.get('limit_audio_peak') else ''
+        graph.append(''.join(audios)+f'amix=inputs={len(audios)}:duration=longest:normalize=0{peak_limit},atrim=duration={total}[audio]')
         # File-based filtergraphs work with legacy FFmpeg and keep the generated
         # timeline out of the Windows process command line.
         (Path(tmpdir.name) / 'filters.txt').write_text(';'.join(graph), encoding='utf-8')
@@ -1158,6 +1379,9 @@ def render(p, output, options=None, _force_cpu=False):
             except Exception as e:
                 # The finished video is still valid if the optional scan fails.
                 report['audio_check_error']=str(e)
+        if options.get('delivery_mb'):
+            size=Path(output).stat().st_size
+            report.update(delivery_bytes=size,over_limit=size>options['delivery_mb']*1000000)
         with LOCK: EXPORT.update(status='completed',phase='done',progress=100,path=str(output),**report)
     except Exception as e:
         if use_gpu and isinstance(e, RuntimeError):
@@ -1178,7 +1402,15 @@ def start_export(path, request=None):
         if EXPORT['status']=='running': raise ValueError('已有匯出進行中')
         p=view()
         if not p['clips'] and not p['texts']: raise ValueError('時間軸沒有內容')
+        if request and 'delivery_rotation' in request:
+            p['output_rotation']=validate_output_rotation(request['delivery_rotation'])
         options=resolve_export(path, request, duration(p), ffmpeg_path(), *project_output_size(p))
+        if request and request.get('delivery_mb'):
+            mb=num(request['delivery_mb'],1,100000,'交付容量')
+            kb=options.get('bitrate_kbps')
+            if not kb or (kb+192)*(options['range_end']-options['range_start'])>mb*8000:
+                raise ValueError('估計超過交付容量，請調低位元率或縮短區間')
+            options['delivery_mb']=mb
         options['check_actual_audio']=True
         target=Path(options['path'])
         EXPORT.clear(); EXPORT.update(status='running',phase='rendering',progress=0,path=str(target),
@@ -1276,6 +1508,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/events': result=EVENTS.action(d)
             elif path=='/api/action': result=action(d)
             elif path=='/api/projects': result=manage_projects(d)
+            elif path=='/api/studio':
+                result=studio.request(sys.modules[__name__],d)
+                if isinstance(result,bytes):
+                    self.send_response(200)
+                    self.send_header('Content-Type','video/mp4')
+                    self.send_header('Content-Length',str(len(result)))
+                    self.send_header('Cache-Control','no-store')
+                    self.end_headers()
+                    return self.wfile.write(result)
             elif path=='/api/checkpoints': result=checkpoint_action(d)
             elif path=='/api/project-file': result=project_file(d)
             elif path=='/api/project-workspace': result=project_folder(d)
@@ -1303,11 +1544,40 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local(): return self.respond(403,{'error':'不允許的來源'})
         parsed_url=urlparse(self.path)
         path=parsed_url.path
+        if path.startswith('/api/gif-frames/'):
+            parts = path.removeprefix('/api/gif-frames/').split('/')
+            try:
+                if len(parts) == 1:
+                    return self.respond(200, gif_clip_details(parts[0]))
+                if len(parts) != 2 or not parts[1].isdigit() or not 0 <= int(parts[1]) < gif_frames.MAX_FRAMES:
+                    raise ValueError('找不到這一格')
+                with LOCK:
+                    _, media = gif_clip(parts[0])
+                    source = gif_frames.local_file(media['path'])
+                content = gif_frames.preview_png(source, int(parts[1]))
+            except (EOFError, OSError, ValueError) as exc:
+                return self.respond(404, {'error': str(exc)})
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', str(len(content)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(content)
+            except ConnectionError:
+                self.close_connection = True
+            return
+        if path.startswith('/api/quality-preview/'):
+            try:
+                preview = quality_preview_path(path.rsplit('/', 1)[1])
+            except ValueError as e:
+                return self.respond(404, {'error': str(e)})
+            return self.send_file(preview, ranges=True, mime='video/mp4')
         if path=='/api/control-mode':
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
+            return self.respond(200,{'studio_review':True,'replace_clip_media':True,'gif_frame_edit':True,'gif_sheet_creation':True,'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})

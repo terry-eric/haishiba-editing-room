@@ -97,4 +97,10 @@ def begin_quality_check(b, request):
         # PROJECT intentionally omits derived UI fields. Quality checking needs
         # the current duration; without it every normal project was rejected as
         # an empty timeline before the worker could start.
-        return start_quality_check(b.view(),b.MANAGER.current_id,b.MANAGER.revision)
+        selection = {key: request[key] for key in ('output_width', 'output_height', 'output_fit',
+                     'range_start', 'range_end') if key in request}
+        view=b.view()
+        if 'delivery_rotation' in request:
+            view['output_rotation']=b.validate_output_rotation(request['delivery_rotation'])
+        args = (view, b.MANAGER.current_id, b.MANAGER.revision)
+        return start_quality_check(*args, selection) if selection else start_quality_check(*args)

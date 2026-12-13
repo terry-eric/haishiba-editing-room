@@ -1,0 +1,17 @@
+#gif-frame-dialog { width: min(740px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; }
+.gif-frame-editor { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(180px, 1fr); gap: 16px; }
+.gif-frame-stage { display: grid; place-items: center; min-height: 170px; background: #171819; border-radius: 8px; }
+.gif-frame-stage img { width: 100%; max-height: min(48vh, 400px); object-fit: contain; }
+#gif-frame-list { width: 100%; min-height: 124px; margin-bottom: 10px; }
+.gif-frame-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#gif-frame-status { min-height: 1.4em; overflow-wrap: anywhere; }
+#gif-sheet-dialog { width: min(800px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; }
+.gif-sheet-stage { display: grid; place-items: center; min-height: 160px; background: #101311; border-radius: 8px; }
+.gif-sheet-stage canvas { display: block; max-width: 100%; max-height: 48vh; object-fit: contain; }
+#gif-sheet-dialog input { box-sizing: border-box; width: 100%; min-width: 0; }
+#gif-sheet-dialog .dialog-actions { flex-wrap: wrap; }
+#gif-sheet-name, #gif-sheet-status { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .gif-frame-editor { grid-template-columns: 1fr; }
+  .gif-frame-stage img { max-height: 26vh; }
+}

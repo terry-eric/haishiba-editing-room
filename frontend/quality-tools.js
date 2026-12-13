@@ -19,7 +19,7 @@
     const panel = document.createElement('section');
     panel.className = 'quality-check';
     panel.setAttribute('aria-label', '匯出前檢查');
-    panel.innerHTML = '<div class="quality-check-head"><div><strong>匯出前檢查</strong><p>找出畫面卡頓、黑格、空檔和字幕重疊的疑點。</p></div><button type="button" class="button subtle quality-check-start">開始檢查</button></div><p class="quality-check-hint">使用本機低解析度預覽。可跳到疑點播放前後畫面。</p><div class="quality-check-status" role="status" aria-live="polite"></div><div class="quality-check-results" hidden><p class="quality-check-warning" hidden></p><ol class="quality-check-list"></ol><details class="quality-check-limits"><summary>了解檢查範圍</summary><ul></ul></details></div>';
+    panel.innerHTML = '<div class="quality-check-head"><div><strong>匯出前檢查</strong><p>找出畫面卡頓、黑格、空檔和字幕重疊的疑點。</p></div><button type="button" class="button subtle quality-check-start">產生匯出預覽並檢查</button></div><p class="quality-check-hint">預覽依目前的匯出畫框和時間範圍產生。</p><div class="quality-check-status" role="status" aria-live="polite"></div><div class="quality-check-results" hidden><p class="quality-check-warning" hidden></p><video class="quality-preview-player" aria-label="匯出畫框預覽" controls playsinline preload="metadata" hidden></video><ol class="quality-check-list"></ol><details class="quality-check-limits"><summary>了解檢查範圍</summary><ul></ul></details></div>';
     form.insertBefore(panel, actions);
     const audioPanel = document.createElement('section');
     audioPanel.className = 'quality-check';
@@ -32,16 +32,28 @@
     const warning = panel.querySelector('.quality-check-warning');
     const list = panel.querySelector('.quality-check-list');
     const limits = panel.querySelector('.quality-check-limits ul');
-    let job = null, audioJob = null, busy = false, timer = null, generation = 0;
+    const player = panel.querySelector('video');
+    let job = null, audioJob = null, busy = false, timer = null, generation = 0, selectionKey = '';
+    function newSelection() {
+      return window.exportOptions.previewOptions();
+    }
+    function changedSelection() {
+      try { return !!job && selectionKey !== JSON.stringify(newSelection()); }
+      catch (_) { return !!job; }
+    }
 
     function isStale(result = job) {
       const p = getProject();
       return !!result && (!p || result.project_id !== p._project_id || result.revision !== p._revision);
     }
     function refresh() {
-      const stale = isStale();
+      const stale = isStale() || changedSelection();
       warning.hidden = !stale;
-      warning.textContent = stale ? '專案已變更，這份結果已過期，請重新檢查。' : '';
+      warning.textContent = stale ? '專案或匯出設定已變更，請重新產生預覽。' : '';
+      if (player) {
+        player.hidden = stale || !job?.result?.preview_url;
+        if (player.hidden) player.pause();
+      }
       list.querySelectorAll('button').forEach(b => {b.disabled = stale;});
       const audioStale = isStale(audioJob);
       const audioWarning = audioPanel.querySelector('.quality-check-warning');
@@ -56,7 +68,7 @@
       jump.setAttribute('aria-label', `跳至 ${fmt(event.time)}：${labels[event.type] || '檢查項目'}`);
       jump.addEventListener('click', () => {
         if (isStale(result)) {refresh(); return;}
-        dialog.close(); seek(Math.max(0, Number(event.time) - .5));
+        dialog.close(); seek(Math.max(0, Number(event.time)));
       });
       const content = document.createElement('div');
       const title = document.createElement('strong'); title.textContent = labels[event.type] || '檢查項目';
@@ -100,6 +112,9 @@
       results.hidden = false;
       list.replaceChildren(); limits.replaceChildren();
       const data = job.result || {}, events = Array.isArray(data.events) ? data.events : [];
+      if (player && typeof data.preview_url === 'string' && data.preview_url === '/api/quality-preview/' + job.job_id) {
+        player.src = data.preview_url;
+      }
       if (events.length === 0) {
         const li = document.createElement('li');
         li.className = 'quality-check-empty';
@@ -138,7 +153,7 @@
     }
     button.addEventListener('click', async () => {
       if (busy) return;
-      button.textContent = '重新檢查';
+      button.textContent = '更新匯出預覽並檢查';
       busy = true; ++generation; const token = generation;
       if (timer) clearTimeout(timer); timer = null; job = null; results.hidden = true;
       status.textContent = '正在準備檢查…'; refresh();
@@ -147,7 +162,9 @@
         const p = getProject();
         if (!p?._project_id || !Number.isInteger(p._revision)) throw Error('尚未取得目前專案，請重新整理。');
         const id = p._project_id, revision = p._revision;
-        job = await request('/api/quality-check', {project_id:id, revision});
+        const selection = newSelection();
+        selectionKey = JSON.stringify(selection);
+        job = await request('/api/quality-check', {project_id:id, revision, ...selection});
         if (token !== generation) return;
         if (!job?.job_id) throw Error('服務沒有回傳檢查工作。');
         await poll(token);
@@ -156,6 +173,9 @@
         busy = false; status.textContent = `無法開始檢查：${error.message}`; refresh();
       }
     });
-    return {refresh, showExportAudio, open(){ refresh(); if (!busy && (!job || isStale() || job.status === 'failed')) button.click(); }};
+    dialog.addEventListener('change', refresh);
+    dialog.addEventListener('input', refresh);
+    dialog.addEventListener('close', () => player?.pause());
+    return {refresh, showExportAudio, open(){ refresh(); if (!busy && (!job || isStale() || changedSelection() || job.status === 'failed')) button.click(); }};
   };
 })();

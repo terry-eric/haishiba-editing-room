@@ -6,6 +6,8 @@
 .quality-check-status{font-size:13px;line-height:1.5;margin-top:8px}
 .quality-check-status:empty{display:none}
 .quality-check-warning{padding:9px 10px;border-radius:7px;color:#ffd990;background:rgba(175,115,0,.16);font-size:13px}
+.quality-preview-player{display:block;max-width:100%;height:auto;max-height:42vh;margin:12px auto 0;background:#101418;border-radius:8px}
+.quality-preview-player[hidden]{display:none}
 .quality-check-list{list-style:none;padding:0;margin:12px 0 0;max-height:240px;overflow:auto}
 .quality-check-item{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--border,#344050)}
 .quality-check-item>div{display:grid;gap:3px;font-size:13px;line-height:1.4}

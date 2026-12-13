@@ -19,7 +19,13 @@ def validated_keyframes(value, duration):
             except (ValueError,TypeError): raise ValueError('關鍵影格數值無效')
             if not low<=x<=high: raise ValueError('關鍵影格數值超出範圍')
             v[name]=x
+        if 'zoom' in k:
+            zoom=float(k['zoom'])
+            if not .1<=zoom<=2: raise ValueError('圖層比例須介於 0.1 到 2')
+            v['zoom']=zoom
         result.append(v)
+    if any('zoom' in k for k in result):
+        for k in result: k.setdefault('zoom',1.)
     result.sort(key=lambda k:k['time'])
     if any(a['time']==b['time'] for a,b in zip(result,result[1:])):raise ValueError('關鍵影格時間不可重複')
     return result

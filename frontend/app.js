@@ -96,7 +96,7 @@
   const durationOf = c => c.playback_mode==='freeze' ? Number(c.freeze_duration??2) : c.speed_curve?.length ? c.speed_curve.slice(1).reduce((v,b,i)=>v+curveSegmentDuration(c.speed_curve[i],b),0) : Math.max(0,(c.out-c.in)/(Number(c.speed)||1));
   const sourceAt = (c,elapsed) => c.playback_mode==='freeze' ? c.in : c.playback_mode==='reverse' ? Math.max(c.in,c.out-elapsed*(Number(c.speed)||1)-.04) : c.speed_curve?.length ? c.in+curveOffset(c.speed_curve,elapsed) : c.in+elapsed*(Number(c.speed)||1);
   function rateAt(c,elapsed){const pts=c.speed_curve||[];if(!pts.length)return Number(c.speed)||1;const t=sourceAt(c,elapsed)-c.in;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(t<=b.time)return a.speed+(b.speed-a.speed)*(t-a.time)/(b.time-a.time)}return pts.at(-1).speed}
-  function keyframeAt(clip,time){const ks=clip?.keyframes||[];if(!ks.length)return{x:0,y:0,opacity:1};if(time<=ks[0].time)return ks[0];for(let i=1;i<ks.length;i++){if(time<=ks[i].time){const a=ks[i-1],b=ks[i],t=(time-a.time)/(b.time-a.time);return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,opacity:a.opacity+(b.opacity-a.opacity)*t}}}return ks.at(-1)}
+  function keyframeAt(clip,time){const ks=clip?.keyframes||[];if(!ks.length)return{x:0,y:0,opacity:1};if(time<=ks[0].time)return ks[0];for(let i=1;i<ks.length;i++){if(time<=ks[i].time){const a=ks[i-1],b=ks[i],t=(time-a.time)/(b.time-a.time);return{x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,zoom:(a.zoom??1)+((b.zoom??1)-(a.zoom??1))*t,opacity:a.opacity+(b.opacity-a.opacity)*t}}}return ks.at(-1)}
   function previewFrameAt(clip,time){const k=keyframeAt(clip,time);return {...k,x:Number(k.x||0)+(editorCapabilities.portrait_reframe?Number(clip?.reframe_x||0):0),y:Number(k.y||0)+(editorCapabilities.portrait_reframe?Number(clip?.reframe_y||0):0)}}
   const fadeFactor = (elapsed, duration, fadeIn, fadeOut) => Math.min(1, fadeIn > 0 ? Math.max(0, elapsed / fadeIn) : 1, fadeOut > 0 ? Math.max(0, (duration - elapsed) / fadeOut) : 1);
   const soloSelect=$('preview-audio-solo');
@@ -126,7 +126,7 @@
   const allDuration = () => Math.max(0, Number(project?.duration)||0, ...(project?.clips||[]).map(c=>c.start+durationOf(c)), ...(project?.texts||[]).filter(t=>!t.binding_hidden).map(t=>t.start+t.duration));
   const notify = (message, error=false) => { $('notice').textContent=message;$('workspace-notice').textContent=message; $('notice').classList.toggle('error',error);$('workspace-notice').classList.toggle('error',error); clearTimeout(notify.timer); notify.timer=setTimeout(()=>{$('notice').textContent='';$('workspace-notice').textContent=''},6500); };
   async function api(path, body) {
-    const guarded=body !== undefined && ['/api/project-workspace','/api/action','/api/import','/api/transition-assets','/api/ride-templates/import','/api/projects','/api/project-file','/api/pick-project-file','/api/subtitles','/api/export','/api/audio/separate','/api/audio/add-stem','/api/media/import-folder','/api/media/screen','/api/media/analyze','/api/media/analysis/save','/api/checkpoints','/api/public-assets/download','/api/transcription','/api/transcription/apply','/api/quality-check'].includes(path) && project?{project_id:project._project_id,revision:project._revision,...body}:body;
+    const guarded=body !== undefined && ['/api/project-workspace','/api/action','/api/import','/api/transition-assets','/api/ride-templates/import','/api/projects','/api/project-file','/api/pick-project-file','/api/subtitles','/api/export','/api/audio/separate','/api/audio/add-stem','/api/media/import-folder','/api/media/screen','/api/media/analyze','/api/media/analysis/save','/api/checkpoints','/api/studio','/api/public-assets/download','/api/transcription','/api/transcription/apply','/api/quality-check'].includes(path) && project?{project_id:project._project_id,revision:project._revision,...body}:body;
     const opts=body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(guarded)};
     const response=await fetch(path,opts); let data={}; try{data=await response.json()}catch(_){throw Error('無法讀取伺服器回應')}
     if(response.status===409){try{const fresh=await fetch('/api/project');if(fresh.ok){project=await fresh.json();selected=null;pause();render()}}catch(_){}throw Error(path==='/api/public-assets/download'&&typeof data.error==='string'?data.error:'專案已由其他操作更新，已重新載入，請再試一次。')}
@@ -141,12 +141,43 @@
     const owner=project?._project_id; pendingActions++; queuedActions++;
     const run=async()=>{try{
       if(project?._project_id!==owner)throw Error('專案已切換，修改未儲存');
-      const result=await api('/api/action',body);project=result.project;lastActionError='';render();saveStatus(nameDirty?'名稱尚未儲存':'已自動儲存');return true;
+      const result=await api('/api/action',{...body,_source:'ui'});project=result.project;lastActionError='';render();saveStatus(nameDirty?'名稱尚未儲存':'已自動儲存');return true;
     }catch(e){actionFailures++;lastActionError=e.message;notify(e.message,true);render();return false}
     finally{pendingActions--;queuedActions--;if(!queuedActions&&project)renderInspector()}};
     const result=actionQueue.then(run,run);actionQueue=result;return result;
   }
+  const gifSheetButton = $('gif-sheet-open');
+  let gifSheetMaker;
+  function updateGifSheetButton() {
+    if (!gifSheetButton) return;
+    const media = project?._project_id === screenProjectId ? mFor(screenMediaId) : null;
+    gifSheetButton.hidden = !editorCapabilities.gif_sheet_creation || media?.type !== 'image';
+  }
+  if (gifSheetButton) {
+    const sourceImage = $('screen-image');
+    for (const event of ['load', 'error']) sourceImage.addEventListener(event, () => gifSheetMaker?.refresh());
+    gifSheetButton.onclick = async () => {
+      const media = mFor(screenMediaId);
+      if (!media || media.type !== 'image') return;
+      if (screenDirty && !await saveScreen()) return;
+      const version = {project_id: project._project_id, revision: project._revision};
+      try {
+        if (!gifSheetMaker) {
+          const {createGifSheetMaker} = await import('/gif-sheet-maker.js?v=1');
+          gifSheetMaker = createGifSheetMaker({act, error: () => lastActionError, notify});
+        }
+        if (screenMediaId === media.id && project?._project_id === version.project_id)
+          gifSheetMaker.open(media, version, sourceImage);
+      } catch (failure) {
+        notify(failure.message, true);
+      }
+    };
+  }
   function inspectorHasFocus(){const root=$('inspector-content'),active=document.activeElement;return !!(active&&typeof root.contains==='function'&&root.contains(active)&&active.matches?.('input, select, textarea'))}
+  const gifFrameEditor = window.createGifFrameEditor?.({
+    api, act, project: () => project, error: () => lastActionError, pause,
+    sourceTime: clip => sourceAt(clip, Math.max(0, Math.min(durationOf(clip), playhead - clip.start))),
+  });
   function blurInspector(){if(inspectorHasFocus())document.activeElement.blur()}
 
   function render() { if(!project)return; qualityTools?.refresh(); eventReview.refresh(); if(!nameDirty)$('project-name').value=project.name; $('project-format').textContent=`${project.width} × ${project.height} · ${project.fps} FPS`; $('undo').disabled=!project._can_undo; $('redo').disabled=!project._can_redo; stage.style.aspectRatio=`${project.width} / ${project.height}`; updateCropGuide(); renderLibrary(); renderTimeline(); renderSoloTracks(); renderInspector(); renderColorClips(); textTrack.render(); renderPreview(); if(analysisOwner&&!analysisUnsaved&&!analysisRunning&&!analysisSaveBusy&&analysisOwner.projectId===project._project_id){const saved=mFor(analysisOwner.mediaId)?.analysis||null;if(saved!==analysisResult){analysisResult=saved;analysisFresh=saved?'checking':null;if(saved)void checkAnalysisFreshness(analysisOwner,saved,analysisToken)}renderAnalysis()}if(checkpointCompared&&(checkpointCompared.projectId!==project._project_id||checkpointCompared.revision!==project._revision))invalidateCheckpointComparison('專案已有新修改，請重新比較。'); }
@@ -268,6 +299,7 @@
     sourcePortraitValid=false;sourceCanvas.getContext('2d').clearRect(0,0,sourceCanvas.width,sourceCanvas.height);v.pause();a.pause();v.removeAttribute('src');a.removeAttribute('src');img.removeAttribute('src');v.style.display=m.type==='video'?'block':'none';a.style.display=m.type==='audio'?'block':'none';img.style.display=m.type==='image'?'block':'none';sourceToggle.disabled=m.type==='audio';updateSourcePortrait();
     $('screen-empty').hidden=true;$('screen-content').hidden=false;$('screen-state').textContent='已儲存';$('screen-name').textContent=m.name;$('screen-in').value=info.source_in;$('screen-out').value=info.source_out;$('screen-verdict').value=info.verdict;$('screen-rating').value=info.rating;$('screen-tags').value=mediaTags(m).join('\n');$('screen-note').value=info.note||'';$('screen-error').textContent='';$('screen-preview-status').textContent='';continuousReview?.reset();eventReview.open(m,project._project_id);renderLibrary();
     for(const id of ['screen-in','screen-out','screen-set-in','screen-set-out'])$(id).disabled=m.type==='image';
+    updateGifSheetButton();
     if(m.type==='image'){img.src=`/api/media/${encodeURIComponent(m.id)}`;return}
     let url=`/api/media/${encodeURIComponent(m.id)}`;
     if(window.ridePreviewSource(m)==='preparing'){
@@ -444,6 +476,55 @@
     root.querySelectorAll('[data-key]').forEach(input=>input.addEventListener('change',async()=>{const value=input.type==='number'?Number(input.value):input.value;if(input.type==='number'&&!Number.isFinite(value)){notify('請輸入有效數字',true);renderInspector();return}await act({action:'update_clip',clip_id:item.id,changes:{[input.dataset.key]:value}})}));
     const preset=root.querySelector('#lut-preset');if(preset)preset.addEventListener('change',async()=>{if(preset.value==='__custom'){root.querySelector('#prop-lut_path').focus();return}await act({action:'update_clip',clip_id:item.id,changes:{lut_path:preset.value}})});
   }
+  const replaceDialog=$('replace-clip-dialog'), replaceMedia=$('replace-clip-media');
+  const replaceStart=$('replace-clip-start'), replaceStatus=$('replace-clip-status');
+  const replaceSubmit=$('replace-clip-submit'), replaceCancel=$('replace-clip-cancel');
+  let replaceTarget=null;
+  function showReplacementRange() {
+    const target=mFor(replaceMedia.value);
+    const latest=target && replaceTarget ? target.duration-replaceTarget.sourceLength : -1;
+    replaceStart.disabled=!target;
+    replaceSubmit.disabled=latest < -1e-7;
+    replaceStart.max=String(Math.max(0, latest));
+    replaceStatus.textContent=target && replaceSubmit.disabled ? '新素材長度不足以填滿原片段。' : '';
+    if (!target) return;
+    const suggested=target.type==='image' ? 0 : screenData(target).source_in;
+    replaceStart.value=String(Math.max(0, Math.min(suggested, latest)));
+  }
+  function openReplaceClip(item, media) {
+    pause();
+    const sources=project.media.filter(m=>m.id!==media.id && m.type===media.type);
+    replaceTarget={clip_id:item.id, sourceLength:item.out-item.in,
+                   project_id:project._project_id, revision:project._revision};
+    replaceMedia.replaceChildren(new Option('選擇素材庫項目',''),
+      ...sources.map(m=>new Option(m.name+' · '+fmt(m.duration), m.id)));
+    $('replace-clip-original').textContent=media.name+' · '+fmt(item.start)+' 起';
+    $('replace-clip-length').textContent='需要 '+Number(replaceTarget.sourceLength.toFixed(3))+
+      ' 秒原始素材。原剪點、速度、效果和字幕時序會保留。';
+    showReplacementRange();
+    replaceDialog.showModal();
+  }
+  replaceMedia.onchange=showReplacementRange;
+  replaceCancel.onclick=()=>replaceDialog.close();
+  replaceDialog.addEventListener('cancel',event=>{if (replaceCancel.disabled) event.preventDefault()});
+  $('replace-clip-form').onsubmit=async event=>{
+    event.preventDefault();
+    if (!replaceTarget || replaceSubmit.disabled) return;
+    const {clip_id,project_id,revision}=replaceTarget;
+    const media_id=replaceMedia.value, source_start=replaceStart.valueAsNumber;
+    replaceSubmit.disabled=replaceCancel.disabled=replaceMedia.disabled=replaceStart.disabled=true;
+    replaceStatus.textContent='';
+    try {
+      if (await act({action:'replace_clip_media',clip_id,media_id,source_start,project_id,revision})) {
+        replaceDialog.close();
+        notify('素材已原位替換，可按復原');
+      } else {
+        replaceStatus.textContent=lastActionError;
+      }
+    } finally {
+      replaceSubmit.disabled=replaceCancel.disabled=replaceMedia.disabled=replaceStart.disabled=false;
+    }
+  };
   function renderInspector(){
     updateCapabilityWarning();
     if(queuedActions||inspectorHasFocus())return;
@@ -454,6 +535,13 @@
     const media=selected.kind==='clip'?mFor(item.media_id):null;let html=`<div class="inspector-title">${esc(media?.name||'文字片段')}</div>`;
     if(activeWorkspace==='color'){renderColorInspector(root,item,media);return}
     if(selected.kind==='clip'){
+      if (editorCapabilities.replace_clip_media && ['video','image'].includes(media?.type)) {
+        if (project.media.some(m=>m.type===media.type && m.id!==media.id))
+          html+='<button type="button" class="button subtle" id="replace-clip-open">替換素材</button>';
+      }
+      if (editorCapabilities.gif_frame_edit && gifFrameEditor && ['gif','apng'].includes(media?.codec)) {
+        html+='<button type="button" class="button subtle" id="gif-frame-open">逐格編輯</button>';
+      }
       html+=`<div class="field-row">${field('開始時間（秒）','start',item.start,'number','min="0" step="0.1"')}${field('旋轉角度','rotation',item.rotation||0,'number','min="0" max="270" step="90"')}</div><div class="field-row">${field('來源起點（秒）','in',item.in,'number','min="0" step="0.1"')}${field('來源終點（秒）','out',item.out,'number','min="0" step="0.1"')}</div>${field('音量（0–2）','volume',item.volume ?? 1,'number','min="0" max="2" step="0.1"')}<p class="field-hint">調整來源起終點即可裁切。音量超過 1 時預覽以 1 播放。</p>`;
       if(media?.type!=='image') html+=`${field('速度（0.25–4 倍）','speed',item.speed??1,'number','min="0.25" max="4" step="0.05"')}<div class="field-heading">音訊淡入淡出</div><div class="field-row">${field('淡入（秒）','audio_fade_in',item.audio_fade_in??0,'number','min="0" step="0.1"')}${field('淡出（秒）','audio_fade_out',item.audio_fade_out??0,'number','min="0" step="0.1"')}</div>`;
       if(media?.type!=='image') html+=`<div class="field-heading">平滑速度曲線</div><p class="field-hint">拖曳曲線節點：左右調整時間，上下調整速度。選擇預設後，請按「套用曲線」。</p><div class="curve-presets"><button type="button" class="button subtle" id="speed-curve-exit">轉場前加速</button><button type="button" class="button subtle" id="speed-curve-entry">轉場後減速</button><button type="button" class="button subtle" id="speed-curve-demo">慢 → 快 → 慢</button></div><svg id="speed-curve-graph" class="speed-curve-graph" viewBox="0 0 260 150" preserveAspectRatio="none" role="img" aria-label="速度曲線，橫軸是來源時間，縱軸是速度。可拖曳節點，或使用下方精確輸入。"></svg><p class="field-hint" id="speed-curve-status" aria-live="polite">來源片段最多 30 秒；速度 0.5–2 倍。音高會隨速度改變。</p><details class="curve-details"><summary>精確輸入與移除控制點</summary><div id="speed-curve-rows"></div></details><div class="curve-buttons"><button type="button" class="button subtle" id="speed-curve-add">新增控制點</button><button type="button" class="button subtle" id="speed-curve-apply">套用曲線</button><button type="button" class="button subtle" id="speed-curve-clear">清除曲線</button></div><p class="field-hint">時間以來源片段為準；首尾點固定在片段起點與終點。曲線用於片段變速，可與切點或交叉溶接搭配。</p>`;
@@ -477,6 +565,10 @@
     }
     if(selected.kind==='clip'){const hidden=project.texts.filter(t=>t.binding_hidden&&t.binding?.clip_id===item.id);if(hidden.length)html+=`<div class="field-heading">已裁出的字幕（${hidden.length}）</div><p class="field-hint">延長此片段可恢復字幕，或點選查看並刪除。</p>${hidden.map(t=>`<button type="button" class="button subtle hidden-caption" data-text-id="${esc(t.id)}">${esc(t.text)}</button>`).join('')}`;}
     root.innerHTML=html;
+    const replaceButton=root.querySelector('#replace-clip-open');
+    if (replaceButton) replaceButton.onclick=()=>openReplaceClip(item,media);
+    const frameEditorButton = root.querySelector('#gif-frame-open');
+    if (frameEditorButton) frameEditorButton.onclick = () => gifFrameEditor.open(item);
     root.querySelectorAll('.hidden-caption').forEach(b=>b.addEventListener('click',()=>{selected={kind:'text',id:b.dataset.textId};renderInspector()}));
     const binding=root.querySelector('#subtitle-binding');if(binding)binding.addEventListener('change',async()=>{if(!await act({action:'update_text',text_id:item.id,changes:{bind_clip_id:binding.value||null}}))renderInspector()});
     const reviewed=root.querySelector('#subtitle-reviewed');if(reviewed)reviewed.addEventListener('click',()=>act({action:'update_text',text_id:item.id,changes:{needs_review:false}}));
@@ -605,7 +697,7 @@
 
 
   function setMedia(el,id,sourceTime,key,clipId,speed=1,mode='normal'){el.playbackRate=speed;const m=mFor(id);const proxyMode=key==='video'?previewMode(m):'original';if(proxyMode==='preparing'||proxyMode==='unavailable'){if(proxyMode==='preparing')prepareProxy(id);el.pause();return}const src='/api/'+(proxyMode==='proxy'?'preview':'media')+'/'+encodeURIComponent(id);if(key==='video'&&(currentVideo!==id||el.getAttribute('src')!==src)){currentVideo=id;currentVideoClip='';el.src=src;el.load()}if(key==='audio'&&currentAudio!==id){currentAudio=id;currentAudioClip='';el.src=src;el.load()}const lastClip=key==='video'?currentVideoClip:currentAudioClip;if(Number.isFinite(el.duration)&&(lastClip!==clipId||Math.abs(el.currentTime-sourceTime)>((mode==='normal'&&playing)?.45:.08))){try{el.currentTime=sourceTime;if(key==='video')currentVideoClip=clipId;else currentAudioClip=clipId}catch(_){}}if(playing&&!waitingForPreview&&mode==='normal'&&el.paused){el.play().catch(()=>{})}else if((!playing||waitingForPreview||mode!=='normal')&&!el.paused)el.pause()}
-  function orient(el,rotation,frame={x:0,y:0}){const quarter=rotation%180!==0;el.style.position='absolute';el.style.left=`${50+(frame.x||0)*100}%`;el.style.top=`${50+(frame.y||0)*100}%`;el.style.width=quarter?`${stage.clientHeight}px`:'100%';el.style.height=quarter?`${stage.clientWidth}px`:'100%';el.style.transform=`translate(-50%, -50%) rotate(${rotation}deg)`}
+  function orient(el,rotation,frame={x:0,y:0}){const quarter=rotation%180!==0;el.style.position='absolute';el.style.left=`${50+(frame.x||0)*100}%`;el.style.top=`${50+(frame.y||0)*100}%`;el.style.width=quarter?`${stage.clientHeight}px`:'100%';el.style.height=quarter?`${stage.clientWidth}px`:'100%';el.style.transform=`translate(-50%, -50%) rotate(${rotation}deg) scale(${frame.zoom??1})`}
   function dissolveBackground(visual){
     dissolvePrevious=null;
     const d=Number(visual?.transition_in||0), elapsed=playhead-(visual?.start||0);
@@ -955,8 +1047,8 @@
   $('import-open').onclick=()=>{$('import-dialog').showModal();$('import-path').focus()};$('import-submit').onclick=async e=>{e.preventDefault();const path=$('import-path').value.trim();if(!path){notify('請輸入本機檔案路徑',true);return}try{const result=await api('/api/import',{path});project=result.project;$('import-dialog').close();$('import-path').value='';render();notify('素材已匯入本機專案')}catch(err){notify(err.message,true)}};
   $('settings-open').onclick=()=>{if(!project)return;$('settings-width').value=project.width;$('settings-height').value=project.height;$('settings-fps').value=project.fps;$('settings-proxy-gpu').checked=proxyGpuPreference;$('settings-error').textContent='';$('settings-dialog').showModal()};
   $('settings-submit').onclick=async e=>{e.preventDefault();const width=Number($('settings-width').value),height=Number($('settings-height').value),fps=Number($('settings-fps').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<64||height<64||width>3840||height>3840||width%2||height%2||!Number.isInteger(fps)||fps<1||fps>60){$('settings-error').textContent='寬高須為 64–3840 的偶數，FPS 須為 1–60 的整數。';return}if(await act({action:'settings',width,height,fps})){const stored=saveProxyGpuPreference($('settings-proxy-gpu').checked);$('settings-dialog').close();notify(stored?'專案設定與預覽偏好已儲存':'專案設定已儲存，但瀏覽器無法保存預覽偏好',!stored)}else{$('settings-error').textContent='設定未儲存，請檢查輸入後再試。'}};
-  $('export').onclick=async()=>{if(!editorCapabilities.portrait_reframe&&hasSavedReframe()){notify('此專案包含新版構圖位移，請先重啟本機服務並重新整理，避免匯出遺失位移。',true);return}if(!await commitProjectName())return;$('export-dialog').showModal();window.exportOptions.open(project,{portrait:portraitPreview&&!project.output_rotation});if(editorCapabilities.quality_check)qualityTools?.open()};$('export-submit').onclick=async e=>{e.preventDefault();const status=$('export-status');status.classList.remove('error');try{const selection=window.exportOptions.payload();status.textContent='正在開始匯出…';qualityTools.showExportAudio(null);await api('/api/export',selection);$('export-submit').disabled=true;pollExport()}catch(err){status.textContent=err.message;status.classList.add('error')}};
-  async function pollExport(){try{const job=await api('/api/export');const status=$('export-status');const processing=job.acceleration==='gpu_preferred'?'GPU 優先處理（依素材格式）':job.acceleration==='cpu_fallback'?'GPU 畫面處理不可用，已改用 CPU':job.acceleration==='cpu'?'CPU 畫面處理':'';if(job.status==='running'){status.textContent=job.phase==='checking_audio'?'影片已寫入，正在檢查實際輸出音訊…':`正在匯出${typeof job.progress==='number'?` · ${Math.round(job.progress)}%`:''}${processing?` · ${processing}`:''}…`;setTimeout(pollExport,1000)}else{$('export-submit').disabled=false;if(job.status==='completed'||job.status==='done'||job.status==='success'){status.textContent=`匯出完成：${job.path}${processing?`（${processing}）`:''}`;qualityTools.showExportAudio(job);notify('影片已匯出')}else{status.textContent=job.error||'匯出未完成';status.classList.add('error')}}}catch(e){$('export-submit').disabled=false;$('export-status').textContent=e.message;$('export-status').classList.add('error')}}
+  $('export').onclick=async()=>{if(!editorCapabilities.portrait_reframe&&hasSavedReframe()){notify('此專案包含新版構圖位移，請先重啟本機服務並重新整理，避免匯出遺失位移。',true);return}if(!await commitProjectName())return;$('export-dialog').showModal();await window.exportOptions.open(project,{portrait:portraitPreview&&!project.output_rotation});if(editorCapabilities.quality_check)qualityTools?.open()};$('export-submit').onclick=async e=>{e.preventDefault();const status=$('export-status');status.classList.remove('error');try{const selection=window.exportOptions.payload();status.textContent='正在開始匯出…';qualityTools.showExportAudio(null);await api('/api/export',selection);$('export-submit').disabled=true;pollExport()}catch(err){status.textContent=err.message;status.classList.add('error')}};
+  async function pollExport(){try{const job=await api('/api/export');const status=$('export-status');const processing=job.acceleration==='gpu_preferred'?'GPU 優先處理（依素材格式）':job.acceleration==='cpu_fallback'?'GPU 畫面處理不可用，已改用 CPU':job.acceleration==='cpu'?'CPU 畫面處理':'';if(job.status==='running'){status.textContent=job.phase==='checking_audio'?'影片已寫入，正在檢查實際輸出音訊…':`正在匯出${typeof job.progress==='number'?` · ${Math.round(job.progress)}%`:''}${processing?` · ${processing}`:''}…`;setTimeout(pollExport,1000)}else{$('export-submit').disabled=false;if(job.status==='completed'||job.status==='done'||job.status==='success'){status.textContent=`${job.over_limit?'超過交付容量，請縮小後再上傳':'匯出完成'}${job.delivery_bytes?' · '+(job.delivery_bytes/1e6).toFixed(2)+' MB ':''}：${job.path}${processing?`（${processing}）`:''}`;qualityTools.showExportAudio(job);notify(job.over_limit?'檔案超出交付容量，請重新調整':'影片已匯出',!!job.over_limit)}else{status.textContent=job.error||'匯出未完成';status.classList.add('error')}}}catch(e){$('export-submit').disabled=false;$('export-status').textContent=e.message;$('export-status').classList.add('error')}}
   $('project-name').maxLength=100;
   $('project-name').title='專案名稱（修改後按 Enter 或離開輸入框會自動儲存）';
   $('save-state').setAttribute('aria-live','polite');
@@ -1040,7 +1132,7 @@
     importTemplate:id=>importBundledAsset('/api/ride-templates/import',{id},'特效素材已加入素材庫')
   };
   continuousReview=window.createContinuousReview?.({getContext:()=>({projectId:project?._project_id,revision:project?._revision,media:screenProjectId===project?._project_id?mFor(screenMediaId):null}),request:api})||null;
-  api('/api/capabilities').then(c=>{eventReview.setEditorialSupported(c?.editorial_screening===true);editorCapabilities.portrait_reframe=c?.portrait_reframe===true;editorCapabilities.continuous_review=c?.continuous_review===true;editorCapabilities.caption_binding=c?.caption_binding===true;editorCapabilities.speech_captions=c?.speech_captions===true;editorCapabilities.quality_check=c?.quality_check===true;editorCapabilities.media_tags=c?.media_tags===true;editorCapabilities.public_assets=c?.public_assets===true;editorCapabilities.beat_markers=c?.beat_markers===true;editorCapabilities.output_rotation=c?.output_rotation===true;editorCapabilities.text_animation=c?.text_animation===true;editorCapabilities.text_styles=c?.text_styles===true}).catch(()=>{}).finally(()=>{capabilityChecked=true;beatTools.setSupported(editorCapabilities.beat_markers);if(project)renderTimeline();$('screen-tags').disabled=!editorCapabilities.media_tags;$('screen-tags-hint').textContent=editorCapabilities.media_tags?'每行填一個標籤，例如場景、人物、活動或畫面狀態；依實際檢查結果標記。':'本機服務尚未支援分類標籤，重新啟動新版服務後即可使用。';document.querySelector('.quality-check').hidden=!editorCapabilities.quality_check;if(asrUI?.button)asrUI.button.disabled=!editorCapabilities.speech_captions;cropToggle.hidden=!editorCapabilities.portrait_reframe;sourceToolbar.hidden=!editorCapabilities.portrait_reframe;$('continuous-review').hidden=!editorCapabilities.continuous_review;updateCapabilityWarning();textTrack.render();if(project){renderInspector();renderPreview()}});
+  api('/api/capabilities').then(c=>{editorCapabilities.replace_clip_media=c?.replace_clip_media===true;editorCapabilities.gif_sheet_creation=c?.gif_sheet_creation===true;editorCapabilities.gif_frame_edit=c?.gif_frame_edit===true;updateGifSheetButton();eventReview.setEditorialSupported(c?.editorial_screening===true);editorCapabilities.portrait_reframe=c?.portrait_reframe===true;editorCapabilities.continuous_review=c?.continuous_review===true;editorCapabilities.caption_binding=c?.caption_binding===true;editorCapabilities.speech_captions=c?.speech_captions===true;editorCapabilities.quality_check=c?.quality_check===true;editorCapabilities.media_tags=c?.media_tags===true;editorCapabilities.public_assets=c?.public_assets===true;editorCapabilities.beat_markers=c?.beat_markers===true;editorCapabilities.output_rotation=c?.output_rotation===true;editorCapabilities.text_animation=c?.text_animation===true;editorCapabilities.text_styles=c?.text_styles===true}).catch(()=>{}).finally(()=>{capabilityChecked=true;beatTools.setSupported(editorCapabilities.beat_markers);if(project)renderTimeline();$('screen-tags').disabled=!editorCapabilities.media_tags;$('screen-tags-hint').textContent=editorCapabilities.media_tags?'每行填一個標籤，例如場景、人物、活動或畫面狀態；依實際檢查結果標記。':'本機服務尚未支援分類標籤，重新啟動新版服務後即可使用。';document.querySelector('.quality-check').hidden=!editorCapabilities.quality_check;if(asrUI?.button)asrUI.button.disabled=!editorCapabilities.speech_captions;cropToggle.hidden=!editorCapabilities.portrait_reframe;sourceToolbar.hidden=!editorCapabilities.portrait_reframe;$('continuous-review').hidden=!editorCapabilities.continuous_review;updateCapabilityWarning();textTrack.render();if(project){renderInspector();renderPreview()}});
   api('/api/fonts').then(x=>{
     if (Array.isArray(x.fonts) && x.fonts.length) fonts = x.fonts;
     if (Array.isArray(x.used_font_ids)) usedFontIds = x.used_font_ids;
@@ -1063,5 +1155,24 @@
     }
     render();
   }).catch(e=>notify(`無法連線本機服務：${e.message}`,true));
+  // Load the workbench only on the first request. Preview-only tabs never need it.
+  $('studio-open').onclick=async()=>{
+    const button=$('studio-open');
+    button.disabled=true;
+    try{
+      if(!window.createStudio)await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='/studio.js?v=1';script.onload=resolve;script.onerror=reject;
+        document.head.append(script)
+      });
+      window.createStudio({project:()=>project,current:()=>selected?.kind==='clip'?selected.id:null,
+    time:()=>playhead, durationOf, api, pause, showCheckpoints, ready:async()=>{await actionQueue;return commitProjectName()},
+    send:async body=>{if(!await act(body))throw Error(lastActionError||'未套用')},
+    jump:(time,id)=>{pause();switchWorkspace('edit');playhead=Math.max(0,Math.min(allDuration(),time));if(id)selected={kind:'clip',id};render();renderPreview()}});
+      button.disabled=false;
+      button.click()
+    }catch(e){notify('製作台暫時無法開啟，請重試',true)}
+    finally{button.disabled=false}
+  };
   setInterval(async()=>{if(!project||pendingActions||dragging||textGestures.isDragging()||screenDirty||analysisUnsaved||document.activeElement?.matches('input,textarea,select')||document.querySelector('dialog[open]'))return;try{const fresh=await api('/api/project');if(!pendingActions&&!screenDirty&&!analysisUnsaved&&JSON.stringify(fresh)!==JSON.stringify(project)){if(fresh._project_id!==project._project_id){adoptProject(fresh)}else{project=fresh;syncScreenFields();render()}notify('已同步 AI 對專案的修改')}}catch(_){}},2500);
 })();

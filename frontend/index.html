@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>剪輯室 | 本機影片編輯器</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/gif-frame-editor.css">
   <link rel="stylesheet" href="/audio-features.css">
   <link rel="stylesheet" href="/portrait-preview.css">
   <link rel="stylesheet" href="/local-asr-ui.css">
@@ -51,7 +52,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◈</span><span>剪輯室</span></div>
     <div class="project-heading"><input id="project-name" aria-label="專案名稱" value="未命名專案"><span id="save-state" class="save-state">本機專案</span></div>
-    <div class="top-actions"><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="project-location-open" class="button subtle">專案儲存位置</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
+    <div class="top-actions"><button class="button" id="studio-open" type="button">製作台</button><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="project-location-open" class="button subtle">專案儲存位置</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
   </header>
   <nav class="workspace-nav" aria-label="工作區"><button id="workspace-media" type="button" aria-pressed="false">▣ 素材篩選</button><button id="workspace-edit" type="button" class="active" aria-pressed="true">✂ 剪輯</button><button id="workspace-color" type="button" aria-pressed="false">◐ 調色與特效</button><button id="project-luts-open" type="button" aria-haspopup="dialog">本片 LUT</button><button type="button" id="ride-template-open" aria-haspopup="dialog">轉場模板</button><label class="control-picker">工具連線 <select id="control-mode" disabled><option value="cli">CLI</option><option value="mcp">MCP</option></select></label><small id="control-notice" role="status"></small><span id="workspace-notice" role="status"></span>
     <details class="workflow-guide">
@@ -252,7 +253,7 @@
   <dialog id="folder-dialog"><form method="dialog" class="dialog-card"><div class="dialog-top"><div><div class="eyebrow">LOCAL FOLDER</div><h2>匯入本機資料夾</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p>批次加入資料夾內的素材（不包含子資料夾）；影片留在本機，不會上傳。</p><label for="folder-path">資料夾路徑</label><div class="export-folder-row"><input id="folder-path" autocomplete="off" placeholder="本機素材資料夾的完整路徑"><button id="folder-browse" class="button subtle" type="button">瀏覽…</button></div><p id="folder-status" aria-live="polite"></p><div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="folder-submit" class="button primary" type="button">匯入資料夾</button></div></form></dialog>
   <main id="media-workspace" class="media-workspace" hidden>
     <section id="screen-dialog" class="panel screen-card">
-      <div class="screen-header"><div><div class="eyebrow">REVIEW FOOTAGE</div><h2 id="screen-name">素材篩選</h2></div><span id="screen-state" aria-live="polite">選取素材開始</span></div>
+      <div class="screen-header"><div><div class="eyebrow">REVIEW FOOTAGE</div><h2 id="screen-name">素材篩選</h2></div><span id="screen-state" aria-live="polite">選取素材開始</span><button id="gif-sheet-open" class="button subtle" type="button" hidden>格線圖轉 GIF</button></div>
       <div id="screen-empty" class="screen-empty"><span>▶</span><strong>選擇一個素材</strong><p>在左側匯入或選取素材，預覽後標記喜愛片段。</p></div>
       <div id="screen-content" class="screen-content" hidden>
         <div class="source-view"><div class="source-viewer"><video id="screen-video" controls playsinline preload="metadata"></video><audio id="screen-audio" controls preload="metadata"></audio><img id="screen-image" alt="素材預覽"></div><p id="screen-preview-status" aria-live="polite"></p><p class="field-hint">預覽的是原始素材，入出點不會修改原始檔案。</p>
@@ -274,6 +275,26 @@
     </section>
   </main>
 
+  <dialog id="replace-clip-dialog" aria-labelledby="replace-clip-heading">
+    <form id="replace-clip-form" class="dialog-card">
+      <h2 id="replace-clip-heading">替換片段素材</h2>
+      <p id="replace-clip-original"></p>
+      <div class="field">
+        <label for="replace-clip-media">新素材</label>
+        <select id="replace-clip-media" required></select>
+      </div>
+      <div class="field">
+        <label for="replace-clip-start">新素材入點（秒）</label>
+        <input id="replace-clip-start" type="number" min="0" step="any" required>
+      </div>
+      <p id="replace-clip-length" class="field-hint"></p>
+      <p id="replace-clip-status" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="replace-clip-cancel" type="button" class="button subtle">取消</button>
+        <button id="replace-clip-submit" type="submit" class="button primary">套用替換</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="footage-event-editor" aria-labelledby="event-edit-title">
     <form id="event-edit-form" class="dialog-card">
       <h2 id="event-edit-title">編輯事件</h2>
@@ -304,10 +325,17 @@
     </form>
   </dialog>
   <dialog id="export-dialog"><form method="dialog" class="dialog-card export-card"><div class="dialog-top"><div><div class="eyebrow">SAVE VIDEO</div><h2>匯出影片</h2></div><button class="close" value="cancel" aria-label="關閉">×</button></div><p class="export-intro">選擇影片名稱與畫質，完成後儲存在你的電腦。</p>
+    <div class="export-section"><label for="delivery">交付預設</label><select id="delivery"><option value="">母版／手動</option><option value="ig">騎車 IG · 9:16 · 橫片順轉</option><option value="threads">Threads · 跟隨專案</option><option value="youtube">YouTube · 跟隨專案</option><option value="custom">自訂 MP4</option></select>
+      <label for="delivery-limit">容量上限 MB</label><input id="delivery-limit" type="number" min="1" max="100000" placeholder="選填，保留 5% 空間">
+      <div id="delivery-note" style="grid-column:1/-1;line-height:1.5" aria-live="polite"></div><div id="delivery-check" style="grid-column:1/-1"></div></div>
     <div class="export-section"><div class="export-section-title">儲存位置</div><label for="export-filename">影片名稱 <span class="export-optional">不需輸入副檔名</span></label><input id="export-filename" type="text" maxlength="220" placeholder="例如 台中騎行精華" autocomplete="off"><label for="export-directory">儲存資料夾</label><div class="export-folder-row"><input id="export-directory" type="text" placeholder="選擇或輸入資料夾路徑" autocomplete="off"><button class="button subtle" id="export-browse" type="button">瀏覽…</button></div><div class="export-destination" id="export-destination" aria-live="polite"></div></div>
     <div class="export-section"><div class="export-section-title">畫面與格式</div><label for="export-aspect">畫面比例</label><select id="export-aspect"><option value="project">跟隨專案</option><option value="9:16">9:16（直式）</option><option value="16:9">16:9（橫式）</option><option value="1:1">1:1（正方形）</option><option value="4:5">4:5（直式）</option><option value="3:4">3:4（直式）</option><option value="4:3">4:3（橫式）</option></select><label for="export-resolution">解析度</label><select id="export-resolution"></select><div class="export-resolution-note" id="export-resolution-note"></div><label for="export-fit">畫面如何放入</label><select id="export-fit"><option value="contain">完整保留（可能有黑邊）</option><option value="cover">填滿畫面（中心裁切）</option></select><p class="field-hint">選擇填滿時會裁切整個畫面，包含文字；完整保留可能出現黑邊。</p><div class="field-row"><div class="field"><label for="export-format">影片格式</label><select id="export-format"></select></div><div class="field"><label for="export-codec">影片編碼</label><select id="export-codec"></select></div></div><div class="export-codec-note" id="export-codec-note"></div></div>
     <div class="export-section export-gpu-section"><label class="export-gpu-option" for="export-gpu-processing"><input id="export-gpu-processing" type="checkbox"> <span>優先使用 GPU 解碼與縮放</span></label><p class="field-hint">與影片編碼設定分開。部分處理仍使用 CPU，GPU 與 CPU 間傳輸可能讓匯出變慢；不支援時會使用 CPU。</p></div>
-    <details class="export-advanced"><summary>更多設定：位元率與匯出範圍</summary><div class="field"><label for="export-bitrate">影片位元率（kbps）<span class="export-optional">留白使用預設品質</span></label><input id="export-bitrate" type="number" min="100" max="100000" step="100" placeholder="例如 8000"></div><div class="field-row"><div class="field"><label for="export-range-start">從第幾秒開始</label><input id="export-range-start" type="number" min="0" step="0.01" placeholder="0"></div><div class="field"><label for="export-range-end">到第幾秒結束</label><input id="export-range-end" type="number" min="0" step="0.01" placeholder="影片結尾"></div></div><p class="field-hint">時間以整個時間軸為準；從中途匯出仍需處理前面的畫面。</p></details>
+    <div id="export-limit-audio-section" class="export-section export-gpu-section" hidden>
+      <label class="export-gpu-option" for="export-limit-audio"><input id="export-limit-audio" type="checkbox" checked disabled> <span>限制音訊峰值</span></label>
+      <p class="field-hint">壓縮音訊匯出預設開啟，在編碼前為高峰值預留空間。未壓縮 PCM 會保留原混音。</p>
+    </div>
+    <details class="export-advanced"><summary>更多設定：位元率與匯出範圍</summary><div class="field"><label for="export-bitrate">影片位元率（kbps）<span class="export-optional">留白使用預設品質</span></label><input id="export-bitrate" type="number" min="100" max="100000" step="1" placeholder="例如 8000"></div><div class="field-row"><div class="field"><label for="export-range-start">從第幾秒開始</label><input id="export-range-start" type="number" min="0" step="0.01" placeholder="0"></div><div class="field"><label for="export-range-end">到第幾秒結束</label><input id="export-range-end" type="number" min="0" step="0.01" placeholder="影片結尾"></div></div><p class="field-hint">時間以整個時間軸為準；從中途匯出仍需處理前面的畫面。</p></details>
     <div class="dialog-actions"><button class="button subtle" value="cancel">取消</button><button id="export-submit" class="button primary" value="default">匯出影片</button></div><div id="export-status" class="export-status" aria-live="polite"></div></form></dialog>
   <dialog id="ride-template-dialog" aria-labelledby="ride-template-heading">
     <div class="dialog-card ride-template-card">
@@ -369,13 +397,54 @@
   <script src="/text-effect-presets.js?v=1"></script>
   <script src="/text-track.js?v=5"></script>
   <script src="/text-gestures.js?v=2"></script>
-  <script src="/app.js?preview-perf=1&output=3&text-track=5&preview-proxy=1&project-workspace=1"></script>
+  <dialog id="gif-frame-dialog" aria-labelledby="gif-frame-title">
+    <div class="dialog-card">
+      <div class="dialog-top"><h2 id="gif-frame-title">逐格編輯 GIF</h2><button id="gif-frame-close" class="close" type="button" aria-label="關閉">×</button></div>
+      <div class="gif-frame-editor">
+        <div class="gif-frame-stage"><img id="gif-frame-preview" alt="" hidden></div>
+        <div>
+          <label for="gif-frame-list">影格</label><select id="gif-frame-list" size="7"></select>
+          <label for="gif-frame-delay">此格停留（毫秒）</label><input id="gif-frame-delay" type="number" min="1" max="60000" step="1" required>
+          <div class="gif-frame-buttons"><button id="gif-frame-minus" class="button subtle" type="button">−1 影格</button><button id="gif-frame-plus" class="button subtle" type="button">＋1 影格</button></div>
+          <label for="gif-frame-image">插入圖片</label><select id="gif-frame-image"></select>
+          <div class="gif-frame-buttons"><button id="gif-frame-insert" class="button subtle" type="button">插到此格後</button><button id="gif-frame-replace" class="button subtle" type="button">替換此格</button></div>
+        </div>
+      </div>
+      <p id="gif-frame-total" class="field-hint"></p><p id="gif-frame-status" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button id="gif-frame-apply" class="button primary" type="button">套用到時間軸</button></div>
+    </div>
+  </dialog>
+  <dialog id="gif-sheet-dialog" aria-labelledby="gif-sheet-title">
+    <form id="gif-sheet-form" class="dialog-card">
+      <div class="dialog-top"><h2 id="gif-sheet-title">格線圖轉 GIF</h2><button id="gif-sheet-close" class="close" type="button" aria-label="關閉">×</button></div>
+      <p id="gif-sheet-name"></p>
+      <div class="gif-frame-editor">
+        <div class="gif-sheet-stage"><canvas id="gif-sheet-preview" aria-label="所選圖片與裁切格線"></canvas></div>
+        <div>
+          <div class="field-row">
+            <div><label for="gif-sheet-columns">欄數</label><input id="gif-sheet-columns" type="number" min="1" max="10" value="3" required></div>
+            <div><label for="gif-sheet-rows">列數</label><input id="gif-sheet-rows" type="number" min="1" max="10" value="2" required></div>
+          </div>
+          <label for="gif-sheet-margin">每格裁邊（像素）</label><input id="gif-sheet-margin" type="number" min="0" max="100" value="4" required>
+          <label for="gif-sheet-delays">停留時間（毫秒）</label><input id="gif-sheet-delays" type="text" value="150" maxlength="600" required aria-describedby="gif-sheet-help">
+          <p id="gif-sheet-help" class="field-hint">由左到右、由上到下。填一個全片共用值，或用逗號分開每格的時間。</p>
+          <p id="gif-sheet-size" class="field-hint" aria-live="polite"></p>
+          <a href="/gif-guide.html" target="_blank" rel="noopener">GIF 動作與混剪指南</a>
+        </div>
+      </div>
+      <p id="gif-sheet-status" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button class="button subtle" value="library" type="submit" disabled>製作 GIF</button><button class="button primary" value="timeline" type="submit" disabled>製作並加入時間軸</button></div>
+    </form>
+  </dialog>
+  <script src="/gif-frame-editor.js?v=3"></script>
+  <link rel="stylesheet" href="/studio.css?v=1">
+  <script src="/app.js?studio=1&preview-perf=1&output=3&text-track=5&preview-proxy=1&project-workspace=1"></script>
   <script src="/project-luts.js"></script>
   <script src="/bundled-assets.js"></script>
   <script src="/transition-presets.js"></script>
   <script src="/transition-bank.js"></script>
   <script src="/ride-templates.js"></script>
-  <script src="/export-options.js?output=3"></script>
+  <script src="/export-options.js?studio=1&output=3"></script>
   <script src="/workspace-control.js"></script>
 </body>
 </html>

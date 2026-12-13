@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 from export_options import assert_local_path
 
-_EXTENSIONS = frozenset({'.mp4', '.mov', '.mkv', '.m4v', '.avi', '.webm',
+_EXTENSIONS = frozenset({'.mp4', '.mov', '.mkv', '.m4v', '.avi', '.webm', '.gif', '.apng',
                          '.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg',
                          '.jpg', '.jpeg', '.png', '.webp'})
 _MAX_FILES = 1000

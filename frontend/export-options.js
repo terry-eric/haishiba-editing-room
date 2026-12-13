@@ -6,6 +6,7 @@
   const filename = $('export-filename'), directory = $('export-directory'), browse = $('export-browse');
   const format = $('export-format'), codec = $('export-codec'), resolution = $('export-resolution');
   const aspect = $('export-aspect'), fit = $('export-fit'), gpuProcessing = $('export-gpu-processing');
+  const limitAudio = $('export-limit-audio');
   const bitrateField = $('export-bitrate');
   const status = $('export-status'), submit = $('export-submit');
   const formats = [
@@ -13,13 +14,59 @@
     ['mkv','MKV（彈性容器）'], ['webm','WebM（網頁用途）']
   ];
   let available = [], defaultCodec = 'raw_rgb', project = null, ready = false, generation = 0;
+  let peakLimitSupported = false, limitAudioForCompressed = true;
   const rememberDirectory = () => { try { if (directory.value.trim()) localStorage.setItem('editor-export-directory', directory.value.trim()); } catch (_) {} };
   const lastDirectory = () => { try { return localStorage.getItem('editor-export-directory') || ''; } catch (_) { return ''; } };
   for (const [value, label] of formats) format.add(new Option(label, value));
   const even = x => Math.max(64, Math.round(x / 2) * 2);
+  const delivery=$('delivery'),limit=$('delivery-limit'),note=$('delivery-note');
+  const rotation=()=>{
+    const existing=project?.output_rotation||0;
+    if(delivery.value!=='ig')return existing;
+    if(project.width>project.height)return Math.abs(existing)===90?existing:90;
+    return Math.abs(existing)===180?existing:0;
+  };
+  function estimate(auto) {
+    if(!ready)return false;
+    const seconds=Number($('export-range-end').value||project.duration)-Number($('export-range-start').value||0);
+    const mb=Number(limit.value);
+    const budget=Math.min(24000,Math.floor(mb*8000*.95/seconds-192));
+    if(auto&&mb&&seconds>0&&!bitrateField.disabled)bitrateField.value=String(Math.max(100,Math.min(100000,budget)));
+    const kb=Number(bitrateField.value);
+    const size=(kb+192)*seconds/8000;
+    const valid=Number.isFinite(seconds)&&seconds>0&&(!mb||(size<=mb&&kb>=100&&!bitrateField.disabled));
+    note.textContent=(delivery.value==='ig'?'全片含字幕 '+rotation()+'° · ':'')+
+      (seconds>0&&!bitrateField.disabled&&kb?'估計 '+size.toFixed(2)+' MB（音訊預留 192 kbps）':'')+
+      (!valid?' 請調整容量、範圍或編碼':'')+(mb?' · 交付前確認實際上限':'');
+    note.style.color=valid?'':'#ffac88';
+    return valid;
+  }
+  delivery.onchange=()=>{
+    const key=delivery.value;
+    const base=filename.dataset.auto===filename.value?filename.dataset.original:filename.value;filename.dataset.original=base;
+    filename.value=base+(key?'-'+({ig:'IG-Reel',threads:'Threads',youtube:'YouTube',custom:'MP4'})[key]:'');
+    filename.dataset.auto=filename.value;
+    let saved=null;
+    try{saved=localStorage.getItem('ride-cap-'+key)}catch{}
+    limit.value=key?(saved??(key==='ig'?'100':'')):'';
+    format.value=key?'mp4':'mov';aspect.value=key==='ig'?'9:16':'project';fit.value='contain';
+    fillCodecs(true);fillResolutions();
+    if(key){resolution.value='project';if([...codec.options].some(o=>o.value==='h264'))codec.value='h264'}
+    updateResolutionNote();bitrateField.value=key?(key==='youtube'?'16000':'8000'):'';
+    estimate(true);updateDestination();
+    dialog.dispatchEvent(new Event('change'));
+  };
+  limit.oninput=()=>{
+    if(delivery.value&&limit.checkValidity())try{localStorage.setItem('ride-cap-'+delivery.value,limit.value)}catch{}
+    estimate(true);
+  };
+  for(const el of [$('export-range-start'),$('export-range-end')])el.addEventListener('input',()=>estimate(true));
+  bitrateField.addEventListener('input',()=>estimate(false));
+  for(const el of [format,codec,aspect])el.addEventListener('change',()=>queueMicrotask(()=>estimate(false)));
+
   function projectDimensions() {
     const w = Number(project?.width) || 720, h = Number(project?.height) || 1280;
-    const angle = Math.abs(project?.output_rotation || 0);
+    const angle = Math.abs(rotation());
     if (angle === 0 || angle === 180) return [w,h];
     if (angle === 90) return [h,w];
     const radians = angle * Math.PI / 180;
@@ -59,7 +106,7 @@
     const [w,h] = projectDimensions();
     const bigger = option && (Number(option.dataset.width) > w || Number(option.dataset.height) > h);
     const ratio = aspect.value === 'project'
-      ? (project?.output_rotation ? '跟隨專案（全片旋轉 ' + project.output_rotation + '°）' : '跟隨專案')
+      ? (rotation() ? '全片旋轉（含字幕 ' + rotation() + '°）' : '跟隨專案')
       : aspect.value;
     $('export-resolution-note').textContent = `比例 ${ratio}。最高解析度長邊為 3840 像素，影格率 ${project?.fps || 30} FPS。${bigger ? '素材本身的解析度會影響細節。' : ''}`;
     updateCodecNote();
@@ -82,6 +129,8 @@
     const id = codec.value;
     const raw = id === 'raw_rgb';
     bitrateField.disabled = raw;
+    limitAudio.disabled = !peakLimitSupported || raw || !id;
+    limitAudio.checked = !limitAudio.disabled && limitAudioForCompressed;
     if (gpuProcessing) {
       gpuProcessing.disabled = raw;
       if (raw) gpuProcessing.checked = false;
@@ -123,11 +172,19 @@
   async function open(p, preview = {}) {
     const token = ++generation;
     project = p; ready = false;
+    delete filename.dataset.auto;delivery.value=''; delivery.disabled=true;limit.value='';note.textContent='';
+    const pre=$('delivery-check');pre.textContent='正在檢查時間軸…';
+    fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:p._project_id,revision:p._revision,op:'check'})})
+      .then(r=>r.json()).then(res=>{if(token===generation)pre.textContent=res.error|| (res.warnings.length?'請複核 · '+res.warnings.slice(0,3).join(' ／ ')+'（詳見製作台）':'時間軸檢查完成，請另行播放驗收')})
+      .catch(()=>{if(token===generation)pre.textContent='無法完成時間軸檢查'});
     filename.value = (p?.name || '我的影片').trim(); const initialName = filename.value; directory.value = lastDirectory();
     format.value = 'mov'; aspect.value = preview.portrait ? '9:16' : 'project'; fit.value = preview.portrait ? 'cover' : 'contain'; if(gpuProcessing)gpuProcessing.checked=false;
     // Advanced fields belong to this export, not the next dialog or project.
     // Leaving a hidden range behind can silently export only part of a video.
     bitrateField.value=''; $('export-range-start').value=''; $('export-range-end').value='';
+    peakLimitSupported = false;
+    limitAudioForCompressed = true;
+    $('export-limit-audio-section').hidden = true;
     fillResolutions(); updateDestination();
     status.textContent='正在準備匯出設定…'; status.classList.remove('error'); submit.disabled=true;
     try {
@@ -139,11 +196,13 @@
       if (!directory.value.trim()) directory.value = defs.directory || '';
       if (filename.value === initialName && defs.filename) filename.value = defs.filename;
       available = Array.isArray(opts.codecs) ? opts.codecs : [];
+      peakLimitSupported = opts.limit_audio_peak === true;
+      $('export-limit-audio-section').hidden = !peakLimitSupported;
       defaultCodec = opts.default_codec || 'raw_rgb';
       for (const item of format.options) item.disabled = !(opts.formats || []).includes(item.value);
       format.value = opts.default_format || 'mov';
       fillCodecs(true); updateDestination();
-      ready = true;
+      ready = true; delivery.disabled=false;
       if (codec.value !== defaultCodec) {
         codec.value = '';
         status.textContent = '此版本無法用未壓縮格式匯出。請選擇可用的格式與編碼器。';
@@ -167,21 +226,38 @@
   resolution.addEventListener('change', updateResolutionNote);
   format.addEventListener('change', ()=>{if (ready && codec.value === '') status.textContent='';fillCodecs(true);updateDestination()});
   codec.addEventListener('change', ()=>{if (ready) status.textContent='';updateCodecNote()});
+  limitAudio.addEventListener('change', () => { limitAudioForCompressed = limitAudio.checked; });
   filename.addEventListener('input', updateDestination);
   directory.addEventListener('input', updateDestination);
   directory.addEventListener('change', rememberDirectory);
+  function previewOptions() {
+    const option=resolution.selectedOptions[0];
+    if (!option) throw Error('匯出尺寸尚未準備好。');
+    const result={output_width:Number(option.dataset.width),output_height:Number(option.dataset.height),output_fit:fit.value};
+    if(delivery.value==='ig')result.delivery_rotation=rotation();
+    const start=$('export-range-start'), end=$('export-range-end');
+    if (start.validity.badInput || end.validity.badInput) throw Error('請輸入有效的匯出時間。');
+    if (start.value !== '') result.range_start=Number(start.value);
+    if (end.value !== '') result.range_end=Number(end.value);
+    return result;
+  }
   window.exportOptions = {
-    open,
+    open, previewOptions,
     payload() {
       if (!ready) throw Error('匯出設定尚未準備好，請重新開啟匯出視窗。');
-      const option=resolution.selectedOptions[0], path=targetPath();
       if (!codec.value) throw Error('此格式沒有可用的編碼器。');
-      const result={path,codec:codec.value,output_width:Number(option.dataset.width),output_height:Number(option.dataset.height),output_fit:fit.value,gpu_processing:gpuProcessing?.checked===true};
+      const result={...previewOptions(),path:targetPath(),codec:codec.value,gpu_processing:gpuProcessing?.checked===true};
+      if (peakLimitSupported) result.limit_audio_peak = !limitAudio.disabled && limitAudio.checked;
       const bitrate=bitrateField.disabled ? '' : bitrateField.value;
-      const start=$('export-range-start').value, end=$('export-range-end').value;
       if (bitrate !== '') result.bitrate_kbps=Number(bitrate);
-      if (start !== '') result.range_start=Number(start);
-      if (end !== '') result.range_end=Number(end);
+      if(delivery.value==='ig'){
+        if(aspect.value!=='9:16'||format.value!=='mp4'||!codec.value.startsWith('h264'))throw Error('騎車 IG 請使用 9:16、MP4 與 H.264，或切換手動模式');
+        result.delivery_rotation=rotation();
+      }
+      if(limit.value){
+        if(!limit.checkValidity()||!estimate(false)||!result.bitrate_kbps)throw Error('請確認容量與位元率');
+        result.delivery_mb=Number(limit.value)
+      }
       return result;
     }
   };

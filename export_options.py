@@ -266,7 +266,7 @@ def capabilities(ffmpeg: str) -> dict:
     supported = [fmt for fmt in _FORMATS if any(fmt in c['formats'] for c in codecs)]
     return {'formats': supported, 'codecs': codecs, 'bitrate_kbps_min': 100,
             'bitrate_kbps_max': 100000, 'range_units': 'seconds',
-            'default_codec': 'raw_rgb', 'default_format': 'mov'}
+            'default_codec': 'raw_rgb', 'default_format': 'mov', 'limit_audio_peak': True}
 
 
 def _number(value, name: str) -> float:
@@ -275,6 +275,18 @@ def _number(value, name: str) -> float:
     except (TypeError, ValueError): raise ValueError(f'{name} 必須是數字') from None
     if not math.isfinite(result): raise ValueError(f'{name} 必須是有限數字')
     return result
+
+
+def export_range(request: dict, total: float) -> tuple[float, float]:
+    total = _number(total, '專案長度')
+    if total <= 0:
+        raise ValueError('時間軸沒有內容')
+    start = _number(request.get('range_start', 0), '輸出起點')
+    end_value = request.get('range_end')
+    end = total if end_value is None else _number(end_value, '輸出終點')
+    if start < 0 or end > total + 1e-6 or end <= start or end - start < .05:
+        raise ValueError('輸出範圍需位於時間軸內，且至少為 0.05 秒')
+    return start, min(end, total)
 
 
 def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
@@ -314,17 +326,15 @@ def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
         raise ValueError('GPU 畫面處理設定必須為開啟或關閉')
     if codec == 'raw_rgb' and gpu_processing:
         raise ValueError('未壓縮 RGB 匯出使用 CPU，請關閉 GPU 縮放')
+    limit_audio_peak = request.get('limit_audio_peak', codec != 'raw_rgb')
+    if type(limit_audio_peak) is not bool:
+        raise ValueError('限制音訊峰值必須為開啟或關閉')
+    if codec == 'raw_rgb' and limit_audio_peak:
+        raise ValueError('未壓縮 PCM 匯出保留原混音，請關閉限制音訊峰值')
     if codec.endswith('_nvenc') and not _encoder_works(str(ffmpeg), spec['encoder'], output_width, output_height):
         raise ValueError(f'{spec["label"]} 在此畫面尺寸無法使用，請選 CPU 編碼器或調整尺寸')
 
-    total = _number(total, '專案長度')
-    if total <= 0: raise ValueError('時間軸沒有內容')
-    start = _number(request.get('range_start', 0), '輸出起點')
-    end_value = request.get('range_end')
-    end = total if end_value is None else _number(end_value, '輸出終點')
-    if start < 0 or end > total + 1e-6 or end <= start or end - start < .05:
-        raise ValueError('輸出範圍需位於時間軸內，且至少為 0.05 秒')
-    end = min(end, total)
+    start, end = export_range(request, total)
 
     bitrate = request.get('bitrate_kbps')
     if bitrate is not None:
@@ -337,7 +347,8 @@ def resolve_export(path: str, request: dict | None, total: float, ffmpeg: str,
     return {'path': str(target), 'container': container, 'codec': codec,
             'bitrate_kbps': bitrate, 'range_start': start, 'range_end': end,
             'duration': end - start, 'output_width': output_width, 'output_height': output_height,
-            'output_fit': output_fit, 'gpu_processing': gpu_processing}
+            'output_fit': output_fit, 'gpu_processing': gpu_processing,
+            'limit_audio_peak': limit_audio_peak}
 
 
 def output_args(options: dict) -> list[str]:

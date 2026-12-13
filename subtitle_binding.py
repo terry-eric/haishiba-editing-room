@@ -159,6 +159,23 @@ def sync_clip_bindings(texts, old_clip, new_clip):
             for t in texts]
 
 
+def rebase_clip_bindings(texts, old_clip, new_clip, media_duration):
+    """Keep caption timing when an equal-length range is mapped onto new media."""
+    shifted = copy.deepcopy(texts)
+    shift = new_clip['in'] - old_clip['in']
+    for text in shifted:
+        binding = text.get('binding')
+        if not binding or binding['clip_id'] != new_clip['id'] or binding['kind'] != 'source':
+            continue
+        binding['source_start'] += shift
+        binding['source_end'] += shift
+        if binding['source_start'] < -_EPS or binding['source_end'] > media_duration + _EPS:
+            raise ValueError('已綁定的字幕超出新素材範圍，請另選入點或先處理該字幕')
+        binding['source_start'] = max(0, binding['source_start'])
+        binding['source_end'] = min(media_duration, binding['source_end'])
+    return sync_clip_bindings(shifted, old_clip, new_clip)
+
+
 def split_clip_bindings(texts, old_clip, left_clip, right_clip, make_id):
     """Split crossing cues with independent IDs, preserving unbound captions."""
     result = []
@@ -213,12 +230,43 @@ def remove_clip_bindings(texts, clip_id):
     return [copy.deepcopy(t) for t in texts if t.get('binding', {}).get('clip_id') != clip_id]
 
 
-def subtitle_boundary_warnings(project, max_warnings=500):
-    """Flag unbound cues continuing from one source into a different shot.
+def is_caption(text):
+    role = text.get('text_role')
+    if role is not None:
+        return role == 'caption'
+    if 'binding' in text or 'needs_review' in text or 'y' not in text:
+        return True
+    # Legacy projects did not store a role. Match the subtitle layouts shipped
+    # with the editor, including older SRT cues that used plain text defaults.
+    centered = abs(float(text.get('x', .5)) - .5) < .08
+    y = float(text['y'])
+    return centered and (y >= .8 or
+        (abs(y - .1) < _EPS and text.get('size', 48) == 48 and text.get('outline_width', 2) == 2))
 
-    This heuristic checks timing and media identity, not visual similarity.
-    Audio-bound captions follow the audio, and split clips of the same source are related.
-    """
+
+def _visual_source_changes(clips):
+    """Find the actual moments when the uppermost visible source changes."""
+    starts, active, prior = [], [], None
+    ends = [float(c['start']) + clip_duration(c) for c in clips]
+    points = sorted(set(ends).union(float(c['start']) for c in clips))
+    index = 0
+    for time in points:
+        while index < len(clips) and float(clips[index]['start']) <= time + _EPS:
+            c = clips[index]
+            heapq.heappush(active, (-int(c.get('track', 0)), -float(c['start']), -index))
+            index += 1
+        while active and ends[-active[0][2]] <= time + _EPS:
+            heapq.heappop(active)
+        clip = clips[-active[0][2]] if active else None
+        if clip is None or prior is None or clip['media_id'] != prior['media_id']:
+            if clip is not None or prior is not None:
+                starts.append((time, clip))
+        prior = clip
+    return starts
+
+
+def subtitle_boundary_warnings(project, max_warnings=500, scope=None):
+    """Flag visual captions extending over a cut. Audio-bound cues follow speech or music."""
     media = {item['id']: item for item in project.get('media', [])}
     clips = sorted((c for c in project.get('clips', [])
                     if media.get(c.get('media_id'), {}).get('type') in ('video', 'image')),
@@ -226,35 +274,25 @@ def subtitle_boundary_warnings(project, max_warnings=500):
     audio_clips = {c['id'] for c in project.get('clips', [])
                    if media.get(c.get('media_id'), {}).get('type') == 'audio'}
     captions = sorted((t for t in project.get('texts', [])
-                       if not t.get('binding_hidden')
+                       if not t.get('binding_hidden') and is_caption(t)
                        and (t.get('binding') or {}).get('clip_id') not in audio_clips),
                       key=lambda t: float(t['start']))
-    starts = [float(c['start']) for c in clips]
-    active = []
-    index = 0
+    changes = _visual_source_changes(clips)
+    starts = [time for time, _ in changes]
     warnings = []
     truncated = False
     for text in captions:
         begin = float(text['start']); end = begin + float(text['duration'])
-        while index < len(clips) and starts[index] <= begin + _EPS:
-            c = clips[index]
-            heapq.heappush(active, (-int(c.get('track', 0)), -float(c['start']), index))
-            index += 1
-        while active:
-            candidate = clips[active[0][2]]
-            if float(candidate['start']) + clip_duration(candidate) > begin + _EPS:
-                break
-            heapq.heappop(active)
-        if not active:
-            continue
-        origin = clips[active[0][2]]
-        boundary = float(origin['start']) + clip_duration(origin)
-        if end <= boundary + _EPS:
-            continue
         next_index = bisect_right(starts, begin + _EPS)
-        while next_index < len(clips) and starts[next_index] < end - _EPS:
-            other = clips[next_index]
-            if other['media_id'] != origin['media_id'] and float(other['start']) + clip_duration(other) > boundary + _EPS:
+        origin = changes[next_index - 1][1] if next_index else None
+        if origin is None:
+            continue
+        while next_index < len(changes) and starts[next_index] < end - _EPS:
+            boundary, other = changes[next_index]
+            if other is not None and other['media_id'] != origin['media_id']:
+                if scope and not scope[0] <= boundary < scope[1]:
+                    next_index += 1
+                    continue
                 if len(warnings) >= max_warnings:
                     truncated = True
                     break

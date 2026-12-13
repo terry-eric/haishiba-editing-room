@@ -20,12 +20,13 @@ from pathlib import Path
 import av
 import numpy as np
 
-from export_options import assert_local_path, project_output_size
+from export_options import assert_local_path, export_range, export_size, project_output_size
 from speed_curve import duration as curve_duration
-from subtitle_binding import subtitle_boundary_warnings
+from subtitle_binding import is_caption, subtitle_boundary_warnings
 
 _LOCK = threading.Lock()
 _JOBS = {}
+_PREVIEWS = {}
 _MAX_EVENTS = 200
 _MAX_DURATION = 1200
 _HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -44,7 +45,7 @@ def _event(kind, start, end, message, **extra):
             'time': round(float(start), 3), 'message': message, **extra}
 
 
-def timeline_candidates(project):
+def timeline_candidates(project, scope=None):
     """Find potential uncovered picture intervals and overlapping text ranges."""
     media = {m['id']: m for m in project.get('media', [])}
     intervals = []
@@ -58,24 +59,28 @@ def timeline_candidates(project):
         if text.get('binding_hidden'):
             continue
         total = max(total, float(text['start']) + float(text['duration']))
+    first, last = scope or (0.0, total)
     intervals.sort()
     events = []
-    end = 0.0
+    end = first
     frame = 1.0 / max(float(project.get('fps', 30)), 1)
     for left, right in intervals:
-        if left - end > frame / 2:
-            events.append(_event('video_gap', end, left,
+        if min(left, last) - end > frame / 2:
+            events.append(_event('video_gap', end, min(left, last),
                 '此區間沒有影像片段，可能是空白或刻意留黑，請播放確認。'))
         end = max(end, right)
-    if total - end > frame / 2:
-        events.append(_event('video_gap', end, total,
+    if last - end > frame / 2:
+        events.append(_event('video_gap', end, last,
             '此區間沒有影像片段，可能是空白或刻意留黑，請播放確認。'))
-    texts = sorted((t for t in project.get('texts', []) if not t.get('binding_hidden')),
+    texts = sorted((t for t in project.get('texts', []) if not t.get('binding_hidden') and is_caption(t)),
                    key=lambda t: float(t['start']))
     active = []
     truncated = False
     for text in texts:
-        start = float(text['start']); stop = start + float(text['duration'])
+        cue_start = float(text['start'])
+        start, stop = max(first, cue_start), min(last, cue_start + float(text['duration']))
+        if start >= stop:
+            continue
         active = [(e, old) for e, old in active if e > start + 1e-6]
         for e, other in active:
             if len(events) >= _MAX_EVENTS:
@@ -92,7 +97,7 @@ def timeline_candidates(project):
     # Warnings are candidates based on the top visual clip's source identity;
     # the binding helper skips hidden cues and suppresses same-source splits.
     remaining = max(0, _MAX_EVENTS - len(events))
-    boundaries = subtitle_boundary_warnings(project, max_warnings=remaining)
+    boundaries = subtitle_boundary_warnings(project, max_warnings=remaining, scope=(first, last))
     for item in boundaries['warnings']:
         events.append(_event('subtitle_cross_shot', item['time'], item['time'],
             item['message'] + '。此判斷以素材與時間為依據，請播放確認。',
@@ -329,7 +334,8 @@ def scan_export_audio(path, project, range_start, duration):
 def _render_proxy(snapshot_path, output_path):
     """Called only in an isolated child; backend EXPORT stays process-local."""
     import backend
-    project = json.loads(Path(snapshot_path).read_text(encoding='utf-8'))
+    snapshot = json.loads(Path(snapshot_path).read_text(encoding='utf-8'))
+    project, selection = snapshot['project'], snapshot['selection']
     for item in project.get('media', []):
         raw = Path(item['path'])
         assert_local_path(raw)
@@ -340,11 +346,12 @@ def _render_proxy(snapshot_path, output_path):
             assert_local_path(raw)
             assert_local_path(raw.resolve())
     w, h = project_output_size(project)
-    ratio = min(320 / max(w, h), 1.0)
-    sw = max(64, int(w * ratio / 2) * 2)
-    sh = max(64, int(h * ratio / 2) * 2)
-    options = backend.resolve_export(str(output_path), {'codec': 'h264', 'output_width': sw,
-        'output_height': sh, 'output_fit': 'contain', 'gpu_processing': False},
+    ow, oh = selection['output_width'], selection['output_height']
+    ratio = min(1.0, max(480 / max(ow, oh), 64 / min(ow, oh)))
+    sw = max(64, round(ow * ratio / 2) * 2)
+    sh = max(64, round(oh * ratio / 2) * 2)
+    options = backend.resolve_export(str(output_path), {**selection, 'codec': 'h264',
+        'output_width': sw, 'output_height': sh, 'gpu_processing': False},
         backend.duration(project), backend.ffmpeg_path(), w, h)
     backend.render(project, Path(output_path), options)
     if backend.EXPORT.get('status') != 'completed':
@@ -356,51 +363,72 @@ def _set(job_id, **values):
         if job_id in _JOBS: _JOBS[job_id].update(values)
 
 
-def _run(job_id, project):
+def _run(job_id, project, selection):
+    directory = None
     try:
         _set(job_id, phase='rendering', progress=5)
-        with tempfile.TemporaryDirectory(prefix='ride-quality-') as directory:
-            folder = Path(directory)
+        directory = tempfile.TemporaryDirectory(prefix='ride-quality-', ignore_cleanup_errors=True)
+        folder = Path(directory.name)
+        first, last = selection['range_start'], selection['range_end']
+        try:
             snapshot = folder / 'project.json'
             output = folder / 'preview.mp4'
-            snapshot.write_text(json.dumps(project, ensure_ascii=False), encoding='utf-8')
+            snapshot.write_text(json.dumps({'project': project, 'selection': selection}, ensure_ascii=False),
+                                encoding='utf-8')
             result = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--render',
                 str(snapshot), str(output)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 timeout=900, creationflags=_HIDDEN)
             if result.returncode:
                 raise ValueError('無法產生本機檢查預覽：' + result.stderr.decode('utf-8', 'replace')[-500:])
             _set(job_id, phase='scanning', progress=50)
-            timeline, cut_timeline = timeline_candidates(project)
-            visual, metrics, cut_visual = scan_render(output, float(project.get('duration') or 0),
+            timeline, cut_timeline = timeline_candidates(project, (first, last))
+            visual, metrics, cut_visual = scan_render(output, last - first,
                 lambda progress: _set(job_id, progress=progress))
-            merged = sorted(timeline + list(annotate_cadence(visual, project)), key=lambda e: (e['start'], e['type']))
-            truncated = cut_timeline or cut_visual or len(merged) > _MAX_EVENTS
-            merged = merged[:_MAX_EVENTS]
-            summary = {}
-            for event in merged: summary[event['type']] = summary.get(event['type'], 0) + 1
-            result_data = {'events': merged, 'summary': summary, 'metrics': metrics,
-                'truncated': truncated,
-                'method': '本機暫時輸出低解析度合成預覽並逐影格掃描；同時檢查時間軸影像間隙與文字重疊。',
-                'limitations': ['檢查結果是候選，不代表畫面必然有問題；黑暗場景、淡入淡出、閃光及快速剪接可能被標記。',
-                    '檢查整段專案及其原始畫面比例，不套用匯出視窗另外選擇的範圍、比例或置中裁切。',
-                    '檢查的是低解析度 CPU 預覽，不保證和不同編碼器或 GPU 的最終輸出完全一致。',
-                    '非黑色的影像中斷或錯誤不一定能被偵測；請跳到時間點前後播放確認。',
-                    '文字重疊可能是雙語或刻意設計，不代表一定互相遮擋。',
-                    '若專案之後被編輯，結果不再代表目前版本，請重新檢查。']}
-        _set(job_id, status='completed', phase='done', progress=100, result=result_data)
+        finally:
+            (folder / 'project.json').unlink(missing_ok=True)
+        for event in visual:
+            for key in ('start', 'end', 'time'):
+                event[key] = round(event[key] + first, 3)
+        events = timeline + list(annotate_cadence(visual, project))
+        lower_priority = {'subtitle_overlap', 'sustained_frame'}
+        events.sort(key=lambda e: (e['type'] in lower_priority, e['start'], e['type']))
+        truncated = cut_timeline or cut_visual or len(events) > _MAX_EVENTS
+        merged = sorted(events[:_MAX_EVENTS], key=lambda e: (e['start'], e['type']))
+        summary = {}
+        for event in merged:
+            summary[event['type']] = summary.get(event['type'], 0) + 1
+        result_data = {'events': merged, 'summary': summary, 'metrics': metrics, 'selection': selection,
+            'preview_url': f'/api/quality-preview/{job_id}', 'truncated': truncated,
+            'method': '依匯出比例、裁切及時間範圍產生本機預覽，並逐影格檢查畫面。',
+            'limitations': ['靜態畫面、淡入淡出和快速剪接可能被標記，請播放前後確認。',
+                '預覽使用較低解析度的 CPU 編碼，最終檔案的畫質可能有差異。']}
+        with _LOCK:
+            _PREVIEWS[job_id] = directory
+            directory = None
+            _JOBS[job_id].update(status='completed', phase='done', progress=100, result=result_data)
     except subprocess.TimeoutExpired:
         _set(job_id, status='failed', phase='failed', error='本機檢查預覽逾時，請縮短影片後重試。')
     except Exception as exc:
         _set(job_id, status='failed', phase='failed', error=str(exc))
+    finally:
+        if directory is not None:
+            directory.cleanup()
 
 
-def start_quality_check(project, project_id, revision):
+def start_quality_check(project, project_id, revision, request=None):
     if not isinstance(project, dict) or not isinstance(project_id, str) or type(revision) is not int:
         raise ValueError('請提供目前專案與版本')
     p = copy.deepcopy(project)
     total = float(p.get('duration') or 0)
-    if total <= 0: raise ValueError('時間軸沒有內容')
-    if total > _MAX_DURATION: raise ValueError('單次檢查目前支援最長 20 分鐘')
+    request = request or {}
+    first, last = export_range(request, total)
+    if last - first > _MAX_DURATION: raise ValueError('單次檢查目前支援最長 20 分鐘')
+    width, height = export_size(request, *project_output_size(p))
+    fit = request.get('output_fit', 'contain')
+    if fit not in ('contain', 'cover'):
+        raise ValueError('畫面填滿方式須為完整顯示或置中裁切')
+    selection = {'output_width': width, 'output_height': height, 'output_fit': fit,
+                 'range_start': first, 'range_end': last}
     with _LOCK:
         if any(j['status'] == 'running' for j in _JOBS.values()):
             raise ValueError('已有匯出前檢查進行中')
@@ -408,10 +436,13 @@ def start_quality_check(project, project_id, revision):
             old = next((k for k, value in _JOBS.items() if value['status'] != 'running'), None)
             if old is None: break
             del _JOBS[old]
+            directory = _PREVIEWS.pop(old, None)
+            if directory is not None:
+                directory.cleanup()
         job_id = uuid.uuid4().hex
         _JOBS[job_id] = {'job_id': job_id, 'status': 'running', 'phase': 'starting',
                          'progress': 0, 'project_id': project_id, 'revision': revision}
-    threading.Thread(target=_run, args=(job_id, p), daemon=True).start()
+    threading.Thread(target=_run, args=(job_id, p, selection), daemon=True).start()
     return quality_check_status(job_id)
 
 
@@ -419,6 +450,14 @@ def quality_check_status(job_id):
     with _LOCK:
         if job_id not in _JOBS: raise ValueError('找不到匯出前檢查')
         return copy.deepcopy(_JOBS[job_id])
+
+
+def quality_preview_path(job_id):
+    with _LOCK:
+        directory = _PREVIEWS.get(job_id)
+        if directory is None:
+            raise ValueError('找不到這份匯出預覽，請重新檢查')
+        return Path(directory.name) / 'preview.mp4'
 
 
 if __name__ == '__main__':

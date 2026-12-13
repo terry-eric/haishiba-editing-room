@@ -1,0 +1,35 @@
+#ride-studio{background:#191e20;color:#f4f6f4;border:1px solid #414c50;border-radius:18px;padding:0;width:min(850px,95vw);max-height:90vh;box-shadow:0 12px 80px #0007;font:14px/1.55 "Microsoft JhengHei",system-ui,sans-serif}
+#ride-studio[open]{display:flex;flex-direction:column}
+#ride-studio::backdrop{background:#06090b99}
+#ride-studio header,#ride-studio nav,#ride-studio .sr,.frame-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#ride-studio header{padding:20px 24px 12px}
+#ride-studio header strong{font-size:19px}
+#ride-studio header span{color:#a9b6bd;flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#ride-studio nav{padding:0 22px 12px;border-bottom:1px solid #333d42;gap:5px}
+#ride-studio section{display:block;padding:12px 24px;overflow:auto;min-height:200px}
+#ride-studio footer{color:#aee4be;min-height:32px;padding:8px 24px;overflow-wrap:anywhere}
+#ride-studio .bad,#ride-studio .warn{color:#ffc096}
+#ride-studio :is(button,input,select,textarea),.frame-tools :is(button,select){width:auto;max-width:100%;border:1px solid #445054;background:#252e32;color:#edf2f1;padding:7px 11px;border-radius:8px;font:inherit;height:auto}
+#ride-studio button,.frame-tools button{cursor:pointer}
+#ride-studio nav button{border-color:transparent;background:transparent}
+#ride-studio button:hover,#ride-studio nav [aria-pressed=true],#ride-studio .go{color:#16251e;background:#bce0ab}
+#ride-studio .sr{align-items:flex-end;margin:10px 0}
+#ride-studio label{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%;color:#becacf}
+#ride-studio .shot label:first-of-type{flex:1 1 170px}
+#ride-studio .shot{padding:8px 0;border-bottom:1px solid #364043}
+#ride-studio h3{margin:12px 0 6px;font-size:16px}
+#ride-studio p{color:#bbcbce;margin:7px 0;overflow-wrap:anywhere}
+#ride-studio textarea{width:100%}
+#ride-studio .sr img{width:30%;height:105px;object-fit:contain}
+#ride-studio .choices{max-height:200px;overflow:auto}
+#ride-studio .choices label,.frame-tools label{display:flex;flex-direction:row;align-items:center;gap:6px}
+#ride-studio .pair{display:flex;gap:10px}
+#ride-studio .pair div{flex:1;min-width:0}
+#ride-studio .pair video{width:100%;max-height:42vh;background:#101516}
+#ride-studio .vertical video{aspect-ratio:9/16;object-fit:cover;width:auto;max-width:100%}
+.gif-frame-stage{position:relative;overflow:hidden}
+.gif-frame-stage img.ghost{position:absolute;inset:0;margin:auto;height:100%;opacity:.29;filter:hue-rotate(120deg);pointer-events:none}
+.gif-frame-stage .ghost+.ghost{filter:hue-rotate(-100deg)}
+.pose-grid{position:absolute;inset:0;background:linear-gradient(transparent calc(100% - 1px),#e8fffe9c 0) 0 0/100% 12.5%,linear-gradient(90deg,transparent 49.9%,#e2ffca 50%,transparent 50.2%);border-bottom:2px solid #ddff8f;pointer-events:none}
+.frame-tools{margin:8px 0;font-size:12px;gap:5px}
+.frame-tools input{width:auto}
