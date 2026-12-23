@@ -1,0 +1,37 @@
+#voice-studio{width:min(96vw,700px);max-height:92vh;overflow:auto;background:#171b21;color:#f2f5f6;border:1px solid #35404a;border-radius:16px;padding:24px;font:14px/1.6 system-ui,"Microsoft JhengHei",sans-serif}
+#voice-studio::backdrop{background:#080a0ec9}
+#voice-studio [hidden]{display:none!important}
+#voice-studio header,#voice-studio .vs-bar,#voice-studio .vs-tools{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#voice-studio :is(h2,h3,h4,p){margin:0}
+#voice-studio small{color:#c8f577;font-weight:700;letter-spacing:.15em;font-size:10px}
+#voice-studio h2{font-size:22px}
+#voice-studio h3{font-size:17px}
+#voice-studio h4{font-size:14px}
+#voice-studio :is(p,#vs-current,#vs-bottom){color:#b1bbc6;font-size:13px}
+#voice-studio #vs-current{margin:10px 0 6px}
+#voice-studio #vs-bottom{border-top:1px solid #363d46;margin-top:20px;padding-top:12px;font-size:12px}
+#voice-studio :is(input:not([type=checkbox]),select,textarea){min-width:0;width:100%;padding:10px 12px;background:#0d1116;border:1px solid #3b4550;color:inherit;font:inherit;border-radius:8px}
+#voice-studio textarea{resize:vertical}
+#voice-studio button{background:#282f38;color:#edf2f4;border:1px solid #3d4650;font:600 13px/1.4 system-ui,"Microsoft JhengHei",sans-serif;padding:9px 14px;white-space:nowrap;cursor:pointer;border-radius:8px}
+#voice-studio button:hover{border-color:#bde981}
+#voice-studio button.primary{background:#c8f577;color:#14220b;border-color:#c8f577}
+#voice-studio button.hot{background:#f99689;border-color:#f99689;color:#221316}
+#voice-studio button:disabled{opacity:.5;cursor:default}
+#voice-studio #vs-notice:not(:empty){margin-top:12px;padding:9px 12px;border-radius:8px;background:#253321;color:#d3f3ac}
+#voice-studio #vs-notice.bad{color:#ffc5ae;background:#412922}
+#voice-studio :is(#vs-body,#vs-review,#vs-start,#vs-setup,.vs-saved){display:flex;flex-direction:column;gap:12px;align-items:stretch;position:static;overflow:visible;min-height:0;height:auto;padding:0}
+#voice-studio :is(#vs-body,#vs-setup){margin-top:18px}
+#voice-studio #vs-setup{padding:14px;background:#272f3b;border-radius:8px}
+#voice-studio #vs-count{font-size:13px;color:#c8f577}
+#voice-studio meter{flex:1;min-width:40px;height:20px}
+#voice-studio progress{width:100%;height:8px}
+#voice-studio audio{display:block;width:100%;height:38px}
+#voice-studio .vs-check{display:flex;gap:8px;align-items:center;color:#e5e8ee}
+#voice-studio input[type=checkbox],#voice-studio progress{accent-color:#c8f577}
+#voice-studio .vs-tools{flex-wrap:wrap;gap:6px;justify-content:start}
+#voice-studio .vs-tools button{font-size:12px;padding:6px 10px}
+#voice-studio .vs-saved{padding:12px 0;gap:8px;border-bottom:1px solid #303943;overflow-wrap:anywhere}
+#voice-studio #vs-list{max-height:27vh;overflow:auto}
+#voice-studio #vs-duration{font-size:12px;white-space:nowrap}
+#vs-manage{margin-bottom:14px}
+@media(max-width:480px){#voice-studio{padding:14px}#voice-studio .vs-bar{gap:6px}#voice-studio button{padding:8px 9px}}

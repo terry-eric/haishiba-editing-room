@@ -1020,6 +1020,43 @@
     getDuration:()=>allDuration(), save:times=>act({action:'beat_markers',times}),
     seek:time=>{pause();playhead=time;renderPreview()}
   });
+  {
+    const dialog=$('reel-dialog');
+    const bridge={
+      project:()=>project,time:()=>playhead,api,notify,
+      async ready(){
+        pause();await actionQueue;
+        if(!project||pendingActions||textTrack.hasDrafts()||screenDirty||!await commitProjectName())
+          throw Error('請先完成正在編輯的內容。');
+        switchWorkspace('edit');
+      },
+    async insertVoice(p,body){
+      if(p!==project || pendingActions || textTrack.hasDrafts()) throw Error('專案已變更，請重開工具。');
+      pendingActions++;
+      try {
+        const result=await api('/api/voice/apply',{...body,project_id:p._project_id,revision:p._revision});
+        project=result.project;
+        selected={kind:'clip',id:result.clip.id};
+        playhead=result.clip.start;
+        render();
+        saveStatus('已自動儲存');
+        notify('已加入旁白軌 '+result.clip.track+'，可在片段屬性調整或復原。');
+      } finally {pendingActions--}
+    },
+    };
+    const voice=window.createPersonalVoice({dialog,bridge,current:()=>project,
+      time:s=>s.toFixed(2)+' 秒',report:(msg,bad=false)=>{
+        $('reel-status').textContent=msg;
+        $('reel-status').classList.toggle('error',bad);
+      }});
+    $('reel-open').onclick=async()=>{
+      $('project-menu').open=false;
+      try{await bridge.ready();dialog.showModal();await voice.open()}
+      catch(e){notify(e.message,true)}
+    };
+    $('reel-close').onclick=()=>dialog.close();
+    dialog.addEventListener('close',voice.leave);
+  }
   const qualityTools=window.createQualityTools({getProject:()=>project,request:api,beforeStart:()=>actionQueue,seek:(time)=>{pause();switchWorkspace('edit');playhead=Math.max(0,Math.min(allDuration(),time));renderPreview();}});
   document.querySelector('.quality-check').hidden=true;
   window.createPublicAssetsUI({getProject:()=>project,request:api,applyProject:p=>{project=p;render()},notify,waitForEdits:()=>actionQueue,isSupported:()=>editorCapabilities.public_assets===true});

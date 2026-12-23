@@ -52,7 +52,7 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◈</span><span>剪輯室</span></div>
     <div class="project-heading"><input id="project-name" aria-label="專案名稱" value="未命名專案"><span id="save-state" class="save-state">本機專案</span></div>
-    <div class="top-actions"><button class="button" id="studio-open" type="button">製作台</button><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="project-location-open" class="button subtle">專案儲存位置</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
+    <div class="top-actions"><button class="button" id="studio-open" type="button">製作台</button><details id="project-menu"><summary>專案選單</summary><div class="menu-items"><button id="projects-open" class="button subtle">專案管理</button><button id="project-location-open" class="button subtle">專案儲存位置</button><button id="reel-open" type="button" class="button subtle">本人旁白</button><button id="checkpoints-open" class="button subtle">修改對照</button><button id="settings-open" class="button subtle">專案設定</button><a class="button subtle" href="/editing-guide.html" target="_blank" rel="noopener">剪輯指南</a></div></details><button id="save" class="button subtle">儲存專案</button><button id="export" class="button primary">匯出影片 <span>↗</span></button></div>
   </header>
   <nav class="workspace-nav" aria-label="工作區"><button id="workspace-media" type="button" aria-pressed="false">▣ 素材篩選</button><button id="workspace-edit" type="button" class="active" aria-pressed="true">✂ 剪輯</button><button id="workspace-color" type="button" aria-pressed="false">◐ 調色與特效</button><button id="project-luts-open" type="button" aria-haspopup="dialog">本片 LUT</button><button type="button" id="ride-template-open" aria-haspopup="dialog">轉場模板</button><label class="control-picker">工具連線 <select id="control-mode" disabled><option value="cli">CLI</option><option value="mcp">MCP</option></select></label><small id="control-notice" role="status"></small><span id="workspace-notice" role="status"></span>
     <details class="workflow-guide">
@@ -438,7 +438,36 @@
   </dialog>
   <script src="/gif-frame-editor.js?v=3"></script>
   <link rel="stylesheet" href="/studio.css?v=1">
-  <script src="/app.js?studio=1&preview-perf=1&output=3&text-track=5&preview-proxy=1&project-workspace=1&incremental=1"></script>
+  <link rel="stylesheet" href="/voice-studio.css?v=1">
+  <link rel="stylesheet" href="/voice-panel.css?v=1">
+  <dialog id="reel-dialog" aria-label="本人旁白">
+    <header><h2>本人旁白</h2><button type="button" id="reel-close" class="button subtle">關閉</button></header>
+    <button data-reel="narrator" hidden type="button"></button>
+    <section id="reel-narrator">
+      <div class="voice-heading"><strong id="voice-profile">正在核對本機語音…</strong><span>本機合成</span></div>
+      <label for="voice-script">旁白文稿</label>
+      <textarea rows="4" id="voice-script" maxlength="3000" placeholder="貼上完整文稿。超過 150 字會依標點分段，合成一個音檔。"></textarea>
+      <div class="voice-line"><span id="voice-count"></span><button type="button" class="button primary" id="voice-render" disabled>合成試音</button></div>
+      <div id="voice-review" hidden>
+        <audio id="voice-player" controls preload="metadata" aria-label="本人旁白試聽"></audio>
+        <div class="reel-row">
+          <label>速度<select id="voice-speed">
+            <option value=".85">0.85 倍</option><option value=".95">0.95 倍</option><option value="1" selected>1 倍（預設）</option><option value="1.05">1.05 倍</option><option value="1.15">1.15 倍</option><option value="1.25">1.25 倍</option>
+          </select></label>
+          <label>音量 <output id="voice-level">100%</output><input type="range" min="0" max="100" value="100" id="voice-volume"></label>
+        </div>
+        <label id="voice-trim-label" hidden><input type="checkbox" id="voice-trim" checked> <span id="voice-tail"></span></label>
+        <p id="voice-point"></p>
+        <footer><a class="button subtle" id="voice-download" download="本人旁白.wav">下載完整 WAV</a>
+        <button type="button" id="voice-add" class="button primary">加入播放頭位置</button></footer>
+      </div>
+      <p>試聽確認後才會新增獨立音軌片段。請先核對人名、數字、英文及最後一句，長稿會自動分段並合成一個音檔。</p>
+    </section>
+    <div role="status" id="reel-status"></div>
+  </dialog>
+  <script src="/voice-studio.js?v=1"></script>
+  <script src="/personal-voice.js?v=3"></script>
+  <script src="/app.js?voices=1&studio=1&preview-perf=1&output=3&text-track=5&preview-proxy=1&project-workspace=1&incremental=1"></script>
   <script src="/project-luts.js"></script>
   <script src="/bundled-assets.js"></script>
   <script src="/transition-presets.js"></script>

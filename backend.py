@@ -22,6 +22,8 @@ from export_video_reuse import picture_key, previous_picture, remember_picture, 
 from PIL import Image
 import gif_frames
 import studio_tools as studio
+import personal_voice
+import voice_studio
 import master_grade
 from lut_support import load_cube, preset_list, stage_export_lut
 from font_styles import available_fonts, default_font, font_path, used_font_ids
@@ -1602,7 +1604,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local(): return self.respond(403,{'error':'不允許的來源'})
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if size<=0 or size>1_000_000: raise ValueError('請求大小無效')
+            if size<=0 or size>(3_650_000 if self.path=='/api/voice-studio/action' else 1_000_000): raise ValueError('請求大小無效')
             if not self.headers.get('Content-Type','').lower().startswith('application/json'): raise ValueError('需要 JSON')
             d=json.loads(self.rfile.read(size)); path=urlparse(self.path).path
             if path=='/api/control-mode': result=ride_connection.save_mode(d.get('mode'))
@@ -1641,6 +1643,9 @@ class Handler(BaseHTTPRequestHandler):
                     MANAGER.check(d)
                     suggested=default_export_filename(PROJECT.get('name',''))
                 result=pick_document(d.get('action'),default_export_directory(),suggested)
+            elif path=='/api/voice-studio/action': result=voice_studio.act(d)
+            elif path=='/api/voice/start': result=personal_voice.start(sys.modules[__name__],d)
+            elif path=='/api/voice/apply': result=personal_voice.apply(sys.modules[__name__],d)
             elif path=='/api/transcription': result=new_features.begin_transcription(sys.modules[__name__],d)
             elif path=='/api/transcription/apply': result=new_features.apply_transcription(sys.modules[__name__],d)
             elif path=='/api/quality-check': result=new_features.begin_quality_check(sys.modules[__name__],d)
@@ -1660,6 +1665,21 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local(): return self.respond(403,{'error':'不允許的來源'})
         parsed_url=urlparse(self.path)
         path=parsed_url.path
+        if path.startswith(voice_studio.PREFIX): return voice_studio.serve(self,path)
+        if path=='/api/voice/profile':
+            return self.respond(200,personal_voice.availability())
+        if path.startswith('/api/voice/'):
+            try:
+                with LOCK:
+                    owner=MANAGER.current_id
+                    if path.startswith('/api/voice/status/'):
+                        return self.respond(200,personal_voice.status(path.rsplit('/',1)[1],owner))
+                    if not path.startswith('/api/voice/preview/'):
+                        raise ValueError('找不到旁白')
+                    wav=personal_voice.preview(path.rsplit('/',1)[1],owner)
+                return self.send_file(wav,ranges=True,mime='audio/wav')
+            except ValueError as exc:
+                return self.respond(404,{'error':str(exc)})
         if path.startswith('/api/gif-frames/'):
             parts = path.removeprefix('/api/gif-frames/').split('/')
             try:
@@ -1693,7 +1713,7 @@ class Handler(BaseHTTPRequestHandler):
             try: return self.respond(200,ride_connection.status())
             except (OSError, ValueError, KeyError) as error: return self.respond(500,{'error':str(error)})
         if path=='/api/capabilities':
-            return self.respond(200,{'incremental_export':True,'studio_review':True,'replace_clip_media':True,'gif_frame_edit':True,'gif_sheet_creation':True,'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
+            return self.respond(200,{'personal_voice':True,'voice_studio':True,'incremental_export':True,'studio_review':True,'replace_clip_media':True,'gif_frame_edit':True,'gif_sheet_creation':True,'portrait_reframe':True,'continuous_review':True,'speech_captions':True,'caption_binding':True,'quality_check':True,'media_tags':True,'public_assets':True,'beat_markers':True,'export_audio_review':True,'editorial_screening':True,'spotdl':True,'global_grade':True,'output_rotation':True,'independent_preview':True,'text_animation':True,'text_styles':True,'text_effect_presets':True})
         if path=='/api/spotdl':
             try: return self.respond(200,spotify_assets.list_tracks())
             except (ValueError, OSError) as e: return self.respond(400,{'error':str(e)})
