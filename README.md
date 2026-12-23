@@ -23,7 +23,7 @@ python -m venv .venv
 
 免安裝版所附第三方元件的授權與來源見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-維護者可依 `tools/build_windows_portable.py` 內的檔名與 SHA-256 準備依賴，再於 Windows 執行 `python tools/build_windows_portable.py 0.3.0 --inputs <依賴資料夾> --output <輸出資料夾>`。封裝以目前 Git 提交為準。
+維護者可依 `tools/build_windows_portable.py` 內的檔名與 SHA-256 準備依賴，再於 Windows 執行 `python tools/build_windows_portable.py 0.3.1 --inputs <依賴資料夾> --output <輸出資料夾>`。封裝以目前 Git 提交為準。
 
 ## 建立我的聲音
 
@@ -33,6 +33,8 @@ python -m venv .venv
 2. 建立音色，允許麥克風，依提示逐句錄自己的聲音。建議在安靜環境自然朗讀，每段約 5 到 10 秒。聽回錄音，逐字核對文稿，必要時重錄。選擇一段清晰自然的參考音。
 3. 確認錄音是自己的聲音，按「試跑並訓練 200 步」。通過 2 步預檢後自動開始訓練。訓練中可以取消，錄音會保留。完成後用新句子「合成試音」，聽過再按「套用這個音色」。
 4. 在 **專案選單 → 本人旁白** 輸入最多 3,000 字。超過 150 字會自動分段合成並接成一段。試聽後加入時間軸。換音色不會改動既有片段。
+
+從 v0.3.1 起，首次安裝會顯示 GPU 套件下載進度。若下載中斷，在同一份剪輯室再按「安裝語音環境」即可嘗試續傳。已完成下載的 GPU 套件會先核對校驗值，再安裝。請保留原資料夾，避免中途移動安裝位置。
 
 同一份剪輯室共用本機音色庫。錄音和權重放在 `data/voice-studio`，已加入的旁白在 `data/narration`。請使用自己的安裝資料夾，分享軟體時請提供 GitHub 下載連結。安裝語音環境會連線 NuGet、PyTorch、PyPI、GitHub 與 Hugging Face。訓練和合成在本機執行。
 

@@ -1,5 +1,6 @@
 """Invoked only by the local voice studio. This process owns the GPU training job."""
 from pathlib import Path
+from contextlib import chdir
 import json
 import os
 import runpy
@@ -23,7 +24,9 @@ def train(home, run, steps):
         raise ValueError('Invalid stage')
     scratch=Path(tempfile.gettempdir())/'ride-voice-fit'
     scratch.mkdir(exist_ok=True)
-    os.environ.update(NUMBA_CACHE_DIR=str(scratch/'numba'),HF_DATASETS_CACHE=str(scratch/'datasets'),
+    # datasets uses its cache path twice in lock filenames. Use a relative
+    # cache in a private temporary directory inside this worker process.
+    os.environ.update(NUMBA_CACHE_DIR=str(scratch/'numba'),HF_DATASETS_CACHE='ds',
                       HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',
                       TOKENIZERS_PARALLELISM='false',WANDB_DISABLED='true')
     source=home/'work'/'VoxCPM'
@@ -48,4 +51,7 @@ def train(home, run, steps):
 
 
 if __name__=='__main__':
-    train(Path(sys.argv[1]),Path(sys.argv[2]),int(sys.argv[3]))
+    home, run = (Path(arg).resolve() for arg in sys.argv[1:3])
+    with tempfile.TemporaryDirectory(prefix='vf-', ignore_cleanup_errors=True) as workspace:
+        with chdir(workspace):
+            train(home, run, int(sys.argv[3]))

@@ -141,6 +141,8 @@ def worker(job,command,output,timeout,steps=0,phase='setup'):
                 raise RuntimeError('作業逾時，請確認 GPU 和可用記憶體。')
     if proc.returncode:
         tail=output.read_text(encoding='utf8',errors='ignore')[-5000:].lower()
+        if any(s in tail for s in ('windows long path', 'winerror 206', 'filename or extension is too long')):
+            raise RuntimeError('安裝路徑過長。請將剪輯室重新解壓到較短的路徑，例如 C:/Editor，再按安裝。請保留原資料夾和錄音。')
         for pattern,msg in [('out of memory','顯示記憶體不足，請關閉其他 GPU 工作後重試。'),
                             ('cuda unavailable','未偵測到 CUDA，請確認 NVIDIA 顯示卡及驅動。'),
                             ('invalid voice manifest','錄音清單不符，請逐句檢查音檔和文字。'),
