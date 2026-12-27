@@ -64,6 +64,7 @@ DATA = ROOT / 'data'
 DATA.mkdir(exist_ok=True)
 PROJECT_FILE = DATA / 'project.json'
 LOCK = threading.RLock()
+EDITOR_INSTANCE = uuid.uuid4().hex
 EXPORT = {'status': 'idle', 'progress': 0}
 TEXT_STYLE_FIELDS = (
     'font_id', 'size', 'color', 'opacity', 'x', 'y',
@@ -113,8 +114,20 @@ def view():
     p = copy.deepcopy(PROJECT)
     p['duration'] = round(duration(p), 3)
     p['_subtitle_warnings'] = subtitle_boundary_warnings(p)
+    p['_editor_instance'] = EDITOR_INSTANCE
     p.update(MANAGER.view_meta())
     return p
+
+def project_sync_view(params):
+    # Called under LOCK. A browser that already has this exact version does
+    # not need another deep copy, subtitle scan, or full JSON response.
+    meta = dict(MANAGER.view_meta(), _editor_instance=EDITOR_INSTANCE)
+    if all(params.get(query) == [str(meta[field])] for query, field in (
+            ('if_project', '_project_id'), ('if_revision', '_revision'),
+            ('if_instance', '_editor_instance'))):
+        return dict(meta, _unchanged=True)
+    return view()
+
 
 def probe(path):
     path = Path(path).expanduser()
@@ -1792,7 +1805,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,OSError) as exc:
                 return self.respond(400,{'error':str(exc)})
         if path=='/api/project':
-            with LOCK: return self.respond(200,view())
+            with LOCK: return self.respond(200,project_sync_view(parse_qs(parsed_url.query)))
         if path=='/api/checkpoints':
             with LOCK:
                 return self.respond(200,{'project_id':MANAGER.current_id,'checkpoints':list_checkpoints(DATA,MANAGER.current_id)})

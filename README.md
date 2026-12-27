@@ -23,7 +23,11 @@ python -m venv .venv
 
 免安裝版所附第三方元件的授權與來源見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-維護者可依 `tools/build_windows_portable.py` 內的檔名與 SHA-256 準備依賴，再於 Windows 執行 `python tools/build_windows_portable.py 0.3.1 --inputs <依賴資料夾> --output <輸出資料夾>`。封裝以目前 Git 提交為準。
+維護者可依 `tools/build_windows_portable.py` 內的檔名與 SHA-256 準備依賴，再於 Windows 執行 `python tools/build_windows_portable.py 0.3.2 --inputs <依賴資料夾> --output <輸出資料夾>`。封裝以目前 Git 提交為準。
+
+## 預覽同步
+
+自 v0.3.2 起，剪輯頁與預覽使用版本條件查詢。若專案與服務版本沒有改變，只回傳版本標記；修改後才同步完整專案，保留原預覽播放位置，並暫停同步正在輸入或未儲存的本機編輯。這項改善只減少重複資料傳輸，不改匯出畫質。
 
 ## 建立我的聲音
 

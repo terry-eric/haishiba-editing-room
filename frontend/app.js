@@ -1211,5 +1211,36 @@
     }catch(e){notify('製作台暫時無法開啟，請重試',true)}
     finally{button.disabled=false}
   };
-  setInterval(async()=>{if(!project||pendingActions||dragging||textGestures.isDragging()||screenDirty||analysisUnsaved||document.activeElement?.matches('input,textarea,select')||document.querySelector('dialog[open]'))return;try{const fresh=await api('/api/project');if(!pendingActions&&!screenDirty&&!analysisUnsaved&&JSON.stringify(fresh)!==JSON.stringify(project)){if(fresh._project_id!==project._project_id){adoptProject(fresh)}else{project=fresh;syncScreenFields();render()}notify('已同步 AI 對專案的修改')}}catch(_){}},2500);
+  function canSyncProject() {
+    return !!project && !pendingActions && !dragging && !textGestures.isDragging() &&
+      !screenDirty && !analysisUnsaved && !nameDirty && !textTrack.hasDrafts() &&
+      !document.activeElement?.matches('input,textarea,select') && !document.querySelector('dialog[open]');
+  }
+  function projectSyncPath(previous) {
+    if (!previous?._editor_instance) return '/api/project';
+    const params = new URLSearchParams({if_project:previous._project_id,
+      if_revision:String(previous._revision),if_instance:previous._editor_instance});
+    return '/api/project?' + params;
+  }
+  let projectSyncBusy = false;
+  async function syncActiveProject() {
+    if (projectSyncBusy || !canSyncProject()) return;
+    projectSyncBusy = true;
+    const previous = project;
+    try {
+      let fresh = await api(projectSyncPath(previous));
+      if (project !== previous || !canSyncProject()) return;
+      if (fresh._unchanged === true) {
+        if (fresh._editor_instance === previous._editor_instance &&
+            fresh._project_id === previous._project_id && fresh._revision === previous._revision) return;
+        fresh = await api('/api/project');
+        if (project !== previous || !canSyncProject() || fresh._unchanged === true) return;
+      }
+      if (JSON.stringify(fresh) === JSON.stringify(previous)) return;
+      if (fresh._project_id !== previous._project_id) adoptProject(fresh);
+      else { project = fresh; syncScreenFields(); render(); }
+      notify('已同步 AI 對專案的修改');
+    } catch (_) {} finally { projectSyncBusy = false; }
+  }
+  setInterval(syncActiveProject,2500);
 })();
